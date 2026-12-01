@@ -237,7 +237,7 @@ const MODES = [{ n: 'Kapalı', i: 'power', d: 'Isıtma durur' }, { n: 'Açık', 
 const fwProfile = x => { const n = Number(x); return (x === null || x === undefined || x === '' || !Number.isInteger(n) || n < 0 || n > 2) ? 0 : n + 1; };
 const PROFILES = [null, { n: 'Konfor', i: 'sun', c: '#FFB020' }, { n: 'Ekonomi', i: 'leaf', c: '#3DDC97' }, { n: 'Gece', i: 'moon', c: '#F2F5F8' }];
 const SENSORS = ['Sensör yok', 'DHT11', 'DHT22', 'AHT10', 'AHT20', 'SHT30'];
-const DEFAULT_KEYS = {
+const DEFAULT_KEYS = { slave_sarj: 'slave_sarj', hafta_ici_program: 'hafta_ici_program', hafta_sonu_program: 'hafta_sonu_program', model_yedek_eposta_ayarli: 'model_yedek_eposta_ayarli',
   oda_sicaklik: 'oda_sicaklik', oda_nem: 'oda_nem', dis_sicaklik: 'dis_sicaklik', dis_nem: 'dis_nem',
   kombi: 'kombi', mod: 'mod', profil: 'profil', hedef: 'hedef', manuel_hedef: 'manuel_hedef', slave_bagli: 'slave_bagli', slave_batarya: 'slave_batarya', pencere_acik: 'pencere_acik',
   alarm_aktif: 'alarm_aktif', alarm: 'alarm', alarm_adi: 'alarm_adi',
@@ -357,7 +357,7 @@ function onConnected() {
     S.awaitGet = true; setTimeout(() => { S.awaitGet = false; }, 4000);
     /* /get her seferinde 1 veri noktası sayılır (dakikada 30 sınırı). Bağlanınca bir kez istenir. */
     setTimeout(() => kinds.forEach(k => { const t = topicFor(k); if (t && client && client.isConnected()) { try { client.send(t + '/get', '0', 0, false); } catch (e) { } } }), 600);
-    fetchLastCreatedAt(); fetchModelCreatedAt();
+    fetchLastCreatedAt(); fetchModelCreatedAt(); fetchGoodModel();
     setTimeout(() => syncNow(false), 2500);
   }
 }
@@ -383,7 +383,7 @@ function onMessage(topic, text) {
 /* Öğrenme modülü: salt okunur, S.v'ye karışmaz (dis_sicaklik veri feed'indekini ezmesin) */
 function modelFrom(o) {
   const K = cfg.keys, g = k => o[K['model_' + k] || k], n = x => (x === null || x === undefined || x === '' || !isFinite(Number(x))) ? null : Number(x);
-  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')) };
+  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')), ogrenilmis_yukselme: n(o.ogrenilmis_yukselme), ogrenilmis_soguma: n(o.ogrenilmis_soguma), durum: o.model_durum == null ? null : String(o.model_durum), yedek: o.model_yedek_durum == null ? null : String(o.model_yedek_durum), yson: n(o.model_yedek_son_ts), ysonraki: n(o.model_yedek_sonraki_ts) };
 }
 const DEMO_MODEL = { hazir: 1, ornek: 12, isi_kapasitesi: 0.18, isi_kaybi: 0.04, dis_sicaklik: 17.0, fallback: 0, t: Date.now() - 7 * 60000 };
 const modelView = () => S.demo ? Object.assign({}, DEMO_MODEL, demoCur === 'slave' ? { fallback: 1 } : {}) : S.model;
@@ -395,7 +395,7 @@ function handleMessage(topic, text) {
   if (!kind) return;
   let o; try { o = JSON.parse(text); if (typeof o === 'string') o = JSON.parse(o); } catch (e) { log('err', topic, 'JSON okunamadı'); return; }
   if (kind === 'model') {
-    if (o && typeof o === 'object') { const m = modelFrom(o); m.t = S.awaitGet ? (S.pendingModelT || (S.model && S.model.t) || null) : Date.now(); S.model = m; saveState(); redraw(); }
+    if (o && typeof o === 'object') { const m = modelFrom(o); m.t = S.awaitGet ? (S.pendingModelT || (S.model && S.model.t) || null) : Date.now(); S.model = m; try { noteGood(o, m.t); } catch (e) { } saveState(); redraw(); modelFill(); }
     return;
   }
   if (applyObj(o)) {
@@ -510,6 +510,11 @@ function alarmInfo() {
   return null;
 }
 function nextChange() {
+  if (hasProg()) {
+    const d0 = new Date(), now = d0.getHours() * 60 + d0.getMinutes(); let prev = scheduleAt(d0.getDay(), now);
+    for (let k = 0; k <= 7; k++) { for (const r of calFor((d0.getDay() + k) % 7)) { if (k === 0 && r.min <= now) continue; if (r.p !== prev) return { min: r.min, p: r.p }; prev = r.p; } }
+    return null;
+  }
   const v = S.v, parse = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
   const L = [[parse(v.konfor_saat), 1], [parse(v.ekonomi_saat), 2], [parse(v.gece_saat), 3]].filter(x => x[0] !== null);
   if (!L.length) return null;
@@ -563,10 +568,10 @@ function balloonHTML(A) {
   return '';
 }
 function drawerHTML() {
-  const items = [['home', 'home', 'Ana ekran'], ['kontrol', 'sliders', 'Kontrol'], ['program', 'cal', 'Program'], ['grafik', 'chart', 'Grafik'], ['sistem', 'gear', 'Sistem'], ['brokers', 'cloud', 'Broker']];
+  const items = [['home', 'home', 'Ana ekran'], ['kontrol', 'sliders', 'Kontrol'], ['program', 'cal', 'Kontrol ayarları'], ['grafik', 'chart', 'Grafik'], ['sistem', 'gear', 'Sistem'], ['brokers', 'cloud', 'Broker']];
   const cur = view().name;
   return `<div class="scrim" data-act="close"></div><nav class="drawer" aria-label="Menü"><div class="ttl"><b>Salon</b><span>Akıllı termostat</span></div>` +
-    items.map(([n, i, l]) => `<button class="${cur === n || (n === 'brokers' && cur === 'brokeredit') || (n === 'sistem' && cur === 'kalibrasyon') ? 'on' : ''}" data-act="go:${n}">${ic(i, 26)}${l}</button>`).join('') +
+    items.map(([n, i, l]) => `<button class="${cur === n || (n === 'brokers' && cur === 'brokeredit') || (n === 'sistem' && (cur === 'kalibrasyon' || cur === 'modelyukle')) ? 'on' : ''}" data-act="go:${n}">${ic(i, 26)}${l}</button>`).join('') +
     `<hr><button data-act="go:terminal">${ic('terminal', 26)}Terminal</button></nav>`;
 }
 function homeHTML() {
@@ -579,7 +584,7 @@ function homeHTML() {
   const deadOut = !!(A && (A.blink === 'outdoor' || A.blink === 'all')), ob = '';
   return `<div class="page">
 <div class="strip"><button class="iconbtn menu" data-act="menu" aria-label="Menü">${ic('menu', 26)}</button>${pill}
-<div class="strip-r"><button class="iconbtn" data-act="balloon:mode" aria-label="${md.n} modu">${ic(md.i, 28)}</button>${prof}<span class="ind">${link}</span><span class="ind">${stale ? ic('batq', 28, '#A3AFBD') : batteryIcon(v.slave_batarya)}</span></div></div>
+<div class="strip-r"><button class="iconbtn" data-act="balloon:mode" aria-label="${md.n} modu">${ic(md.i, 28)}</button>${prof}<span class="ind">${link}</span><span class="ind">${powerIcon(v, stale)}</span></div></div>
 <div class="dial">${dialSVG(v, A)}</div>
 <div class="outdoor${ob}"><div class="g">${ic('suncloud', 38, '#A3AFBD')}</div><div class="g">${ic('thermo', 26, '#FFB020')}<span>${nv(v.dis_sicaklik) || deadOut ? '—' : Number(v.dis_sicaklik).toFixed(1) + '°'}</span></div><div class="g">${ic('drop', 26, '#4DA3FF')}<span>${nv(v.dis_nem) || deadOut ? '—' : '%' + Math.round(v.dis_nem)}</span></div></div>
 ${ui.balloon ? '<div class="scrim" style="background:transparent;z-index:9" data-act="close"></div>' : ''}${balloonHTML(A)}${ui.menu ? drawerHTML() : ''}</div>`;
@@ -680,7 +685,7 @@ function stepVal(n, d, lo, hi, dec) {
   const k = Math.pow(10, dec), nx = Math.max(lo, Math.min(hi, Math.round((cur + d) * k) / k));
   if (nx !== cur) setVal(n, nx);
 }
-function afterMerge() { for (const n of Object.keys(PEND)) { const a = S.v[n], b = PEND[n].v; if (a === b || (!nv(a) && !nv(b) && Math.abs(Number(a) - Number(b)) < 0.05)) delete PEND[n]; } }
+function afterMerge() { setTimeout(modelFill, 0); for (const n of Object.keys(PEND)) { const a = S.v[n], b = PEND[n].v; if (a === b || (!nv(a) && !nv(b) && Math.abs(Number(a) - Number(b)) < 0.05)) delete PEND[n]; } }
 const sgn = (x, dec, unit) => nv(x) ? '—' : (Number(x) > 0 ? '+' : (Number(x) < 0 ? '−' : '')) + Math.abs(Number(x)).toFixed(dec) + unit;
 
 /* ---------- Kontrol ---------- */
@@ -731,10 +736,10 @@ function timeline() {
   [['00', 0, 'start'], ['06', 87.5, 'middle'], ['12', 175, 'middle'], ['18', 262.5, 'middle'], ['24', 350, 'end']].forEach(([l, x, a]) => s += `<text x="${x}" y="54" text-anchor="${a}" font-size="11" fill="#A3AFBD">${l}</text>`);
   return s + '</svg>';
 }
-function programHTML() {
+function programOldHTML() {
   const compact = (icon, color, name, key, lo, hi, dec, fmt) => `<div class="card" style="padding:12px 14px"><div class="row" style="min-height:0"><div style="display:flex;align-items:center;gap:10px">${ic(icon, 24, color)}<span style="font-size:17px;font-weight:500">${name}</span></div><div style="display:flex;align-items:center;gap:6px">${stepBtn(name + ' değerini düşür', key, -0.1, lo, hi, dec, 'minus', 's', nv(val(key)))}<span class="val" style="font-size:24px;min-width:68px">${nv(val(key)) ? '—' : fmt(Number(val(key)))}</span>${stepBtn(name + ' değerini yükselt', key, 0.1, lo, hi, dec, 'plus', 's', nv(val(key)))}</div></div></div>`;
   const noData = ['konfor', 'ekonomi', 'gece'].every(k => nv(val(k)));
-  return `<div class="page">${hdr('Program')}${timeline()}
+  return `<div class="page">${hdr('Kontrol ayarları')}${timeline()}
 ${Number(S.v.mod) !== 2 ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Profiller sadece Program modunda devrede</span></div>` : ''}
 ${noData ? `<div class="note" role="status">${ic('info', 20, '#FFB020')}<span>Ayarlar cihazdan henüz gelmedi. Değerler gelince düzenlenebilir.</span></div>` : ''}
 ${profCard(1, 'Konfor', 'konfor', 'konfor_saat')}${profCard(2, 'Ekonomi', 'ekonomi', 'ekonomi_saat')}${profCard(3, 'Gece', 'gece', 'gece_saat')}
@@ -748,6 +753,219 @@ function timeSheet() {
 }
 ICON.plusminus = p('M12 4v6M9 7h6M9 17h6');
 
+/* ---------- Kontrol ayarları: günlük program (hafta içi / hafta sonu) ---------- */
+ICON.plugc = '<path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5"/><path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5"/><path d="M3 21l2.5 -2.5M18.5 5.5l2.5 -2.5M10 11l-2 2M13 14l-2 2"/>';
+ICON.batc = '<path d="M16 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-2M8 7h-2a2 2 0 0 0 -2 2v6a2 2 0 0 0 2 2h1M12 8l-2 4h3l-2 4"/>';
+ICON.dash = '<path d="M6 12h12"/>';
+const PNUM = { konfor: 1, ekonomi: 2, gece: 3 }, PKEYS = [null, 'konfor', 'ekonomi', 'gece'], PROG = { hi: 'hafta_ici_program', hs: 'hafta_sonu_program' }, PP = {};
+const PCOL = { 0: '#2B3440', 1: '#FFB020', 2: '#3DDC97', 3: '#5B6678' };
+const hasProg = () => Array.isArray(S.v.hafta_ici_program) && Array.isArray(S.v.hafta_sonu_program);
+function normRows(a) {
+  const m = new Map();
+  (Array.isArray(a) ? a : []).forEach(r => { if (!r || r.aktif === false || r.aktif === 0) return; const t = parseClock(r.saat), p = PNUM[r.profil]; if (t !== null && p) m.set(t, p); });
+  return [...m.entries()].sort((x, y) => x[0] - y[0]).map(([min, p]) => ({ min, p }));
+}
+function progRows(day) { const k = PROG[day], pp = PP[k]; return normRows(pp && Date.now() - pp.t < 12000 ? pp.v : S.v[k]); }
+const isWeekend = d => d === 0 || d === 6;
+const calFor = d => progRows(isWeekend(d) ? 'hs' : 'hi');
+function scheduleAt(day, min) {
+  let r = null; calFor(day).forEach(x => { if (x.min <= min) r = x; });
+  if (r) return r.p;
+  for (let k = 1; k <= 7; k++) { const rr = calFor(((day - k) % 7 + 7) % 7); if (rr.length) return rr[rr.length - 1].p; }
+  return 1;
+}
+const curDay = () => ui.pd || (isWeekend(new Date().getDay()) ? 'hs' : 'hi');
+function sendProgram(day, rows) {
+  const k = PROG[day], payload = rows.map(r => ({ aktif: true, saat: hhmm(r.min), profil: PKEYS[r.p] }));
+  if (S.demo) { S.v[k] = payload; render(); return; }
+  PP[k] = { v: payload, t: Date.now() };
+  if (!sendCmd({ [k]: payload })) { delete PP[k]; render(); return; }
+  render();
+  setTimeout(() => {
+    if (!PP[k] || PP[k].v !== payload) return;
+    delete PP[k];
+    if (JSON.stringify(normRows(S.v[k])) !== JSON.stringify(normRows(payload))) toast('Cihaz programı onaylamadı. Cihazdaki program korunuyor.');
+    if (view().name === 'program') render();
+  }, 13000);
+}
+function rowsPut(day, rows) {
+  rows = rows.slice().sort((a, b) => a.min - b.min);
+  for (let i = 1; i < rows.length; i++) if (rows[i].min === rows[i - 1].min) { toast('Aynı saatte iki satır olamaz.'); render(); return; }
+  sendProgram(day, rows);
+}
+function rowSet(day, idx, patch) { const rows = progRows(day).map(r => Object.assign({}, r)); if (!rows[idx]) return; Object.assign(rows[idx], patch); rowsPut(day, rows); }
+function rowAdd(day) {
+  const rows = progRows(day); if (rows.length >= 4) { toast('En fazla 4 satır eklenebilir.'); return; }
+  let t = rows.length ? Math.min(rows[rows.length - 1].min + 60, 1410) : 7 * 60; while (rows.some(r => r.min === t)) t = (t + 30) % 1440;
+  rowsPut(day, rows.concat([{ min: t, p: 1 }]));
+}
+function rowDel(day, idx) { const rows = progRows(day); rows.splice(idx, 1); rowsPut(day, rows); }
+function timeline2(rows, showNow) {
+  const W = 350, X = m => W * m / 1440, segs = [];
+  if (rows.length) { if (rows[0].min > 0) segs.push([0, rows[0].min, rows[rows.length - 1].p]); rows.forEach((r, i) => segs.push([r.min, i + 1 < rows.length ? rows[i + 1].min : 1440, r.p])); } else segs.push([0, 1440, 0]);
+  let s = `<svg width="100%" viewBox="0 0 ${W} 56" role="img" aria-label="24 saatlik program"><defs><clipPath id="bar"><rect x="0" y="6" width="${W}" height="30" rx="10"/></clipPath></defs><g clip-path="url(#bar)">`;
+  segs.forEach(([a, b, p]) => { s += `<rect x="${X(a).toFixed(1)}" y="6" width="${(X(b) - X(a)).toFixed(1)}" height="30" fill="${PCOL[p]}"/><line x1="${X(a).toFixed(1)}" y1="6" x2="${X(a).toFixed(1)}" y2="36" stroke="#0F1419" stroke-width="2"/>`; });
+  s += '</g>';
+  segs.forEach(([a, b, p]) => { if (p && X(b) - X(a) > 30) { const cx = (X(a) + X(b)) / 2 - 9; s += `<svg x="${cx.toFixed(1)}" y="12" width="18" height="18" viewBox="0 0 24 24" fill="${p === 3 ? '#F2F5F8' : 'none'}" stroke="${p === 3 ? '#F2F5F8' : '#0F1419'}" stroke-width="${p === 3 ? 1 : 2}" stroke-linecap="round" stroke-linejoin="round">${ICON[PROFILES[p].i]}</svg>`; } });
+  if (showNow) { const d = new Date(), now = X(d.getHours() * 60 + d.getMinutes()); s += `<line x1="${now.toFixed(1)}" y1="2" x2="${now.toFixed(1)}" y2="40" stroke="#F2F5F8" stroke-width="3" stroke-linecap="round"/>`; }
+  [['00', 0, 'start'], ['06', 87.5, 'middle'], ['12', 175, 'middle'], ['18', 262.5, 'middle'], ['24', 350, 'end']].forEach(([l, x, a]) => s += `<text x="${x}" y="54" text-anchor="${a}" font-size="11" fill="#A3AFBD">${l}</text>`);
+  return s + '</svg>';
+}
+function tempCard(p, name, tKey) {
+  const pr = PROFILES[p], unknown = nv(val(tKey)), icon = p === 3 ? ic('moon', 24, '#F2F5F8', '#F2F5F8', 1) : ic(pr.i, 24, pr.c);
+  return `<div class="card" style="padding:12px 14px;gap:4px"><div class="row" style="min-height:44px"><div style="display:flex;align-items:center;gap:10px">${icon}<span style="font-size:17px;font-weight:500">${name}</span></div></div>
+<div class="row" style="min-height:0">${stepBtn(name + ' sıcaklığını düşür', tKey, -0.1, 5, 30, 1, 'minus', '', unknown)}<span class="val" style="font-size:30px">${unknown ? '—' : Number(val(tKey)).toFixed(1)}°</span>${stepBtn(name + ' sıcaklığını yükselt', tKey, 0.1, 5, 30, 1, 'plus', '', unknown)}</div></div>`;
+}
+function profSheet() {
+  const pr = ui.pr, cur = pr ? (progRows(pr.day)[pr.idx] || {}).p : 0;
+  return `<div class="scrim" data-act="sheetclose"></div><div class="sheet" role="dialog" aria-label="Profil seç"><div class="grab"></div><div style="font-size:18px;font-weight:600;margin-bottom:6px">Profil seç</div>${[1, 2, 3].map(p => `<button class="opt" data-act="rowpick:${p}"><span style="display:flex;align-items:center;gap:12px">${ic(PROFILES[p].i, 26, PROFILES[p].c)}${PROFILES[p].n}</span>${cur === p ? ic('check', 22, '#FF8A3D') : ''}</button>`).join('')}</div>`;
+}
+function progHTML2() {
+  const compact = (icon, color, name, key, lo, hi, dec, fmt) => `<div class="card" style="padding:12px 14px"><div class="row" style="min-height:0"><div style="display:flex;align-items:center;gap:10px">${ic(icon, 24, color)}<span style="font-size:17px;font-weight:500">${name}</span></div><div style="display:flex;align-items:center;gap:6px">${stepBtn(name + ' değerini düşür', key, -0.1, lo, hi, dec, 'minus', 's', nv(val(key)))}<span class="val" style="font-size:24px;min-width:68px">${nv(val(key)) ? '—' : fmt(Number(val(key)))}</span>${stepBtn(name + ' değerini yükselt', key, 0.1, lo, hi, dec, 'plus', 's', nv(val(key)))}</div></div></div>`;
+  const day = curDay(), rows = progRows(day), todayType = isWeekend(new Date().getDay()) ? 'hs' : 'hi';
+  const allEmpty = !progRows('hi').length && !progRows('hs').length;
+  const noData = ['konfor', 'ekonomi', 'gece'].every(k => nv(val(k)));
+  const tabs = `<div style="display:flex;gap:4px;background:var(--surface);border-radius:12px;padding:2px;flex:none">${[['hi', 'Hafta içi'], ['hs', 'Hafta sonu']].map(([k, l]) => `<button class="chip ${day === k ? 'on' : ''}" style="flex:1;border-radius:10px;border-width:2px;border-color:${day === k ? 'var(--orange)' : 'transparent'};height:44px" aria-pressed="${day === k}" data-act="progtab:${k}">${l}</button>`).join('')}</div>`;
+  const list = rows.map((r, i) => { const pr = PROFILES[r.p]; return `<div class="card" style="padding:4px 6px 4px 14px;flex-direction:row;align-items:center;gap:8px"><button class="opt" style="flex:1;width:auto;border:none;justify-content:flex-start;gap:10px;height:52px" data-act="rowprof:${day}:${i}" aria-label="${i + 1}. satır profili: ${pr.n}"><span style="width:12px;height:12px;border-radius:6px;background:${PCOL[r.p]};display:inline-block;flex:none"></span>${pr.n}</button><button class="timebtn" data-act="rowtime:${day}:${i}" aria-label="${i + 1}. satır başlangıç saati">${ic('clock', 18, '#A3AFBD')}${hhmm(r.min)}</button><button class="iconbtn" data-act="rowdel:${day}:${i}" aria-label="${i + 1}. satırı sil">${ic('trash', 22, '#A3AFBD')}</button></div>`; }).join('');
+  const add = rows.length < 4 ? `<button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="rowadd:${day}">${ic('plus', 20)}Satır ekle</button>` : '<span class="hint" style="text-align:center">En fazla 4 satır. Bir satırı silerek yenisini ekleyebilirsin.</span>';
+  const pending = PP[PROG[day]] && Date.now() - PP[PROG[day]].t < 12000;
+  return `<div class="page">${hdr('Kontrol ayarları')}${tabs}${timeline2(rows, day === todayType)}
+${Number(S.v.mod) !== 2 ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Profiller sadece Program modunda devrede</span></div>` : ''}
+${allEmpty ? `<div class="note" role="status">${ic('info', 20, '#FFB020')}<span>Program boş. Konfor profili geçerli.</span></div>` : ''}
+${!rows.length && !allEmpty ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Bu takvim boş. Önceki günün son profili devam eder.</span></div>` : ''}
+${list}${add}${pending ? `<span class="hint" style="text-align:center" role="status">Cihaza gönderiliyor…</span>` : ''}
+<div class="sub">Profil sıcaklıkları</div>
+${noData ? `<div class="note" role="status">${ic('info', 20, '#FFB020')}<span>Ayarlar cihazdan henüz gelmedi. Değerler gelince düzenlenebilir.</span></div>` : ''}
+${tempCard(1, 'Konfor', 'konfor')}${tempCard(2, 'Ekonomi', 'ekonomi')}${tempCard(3, 'Gece', 'gece')}
+${compact('houseout', '#A3AFBD', 'Dışarıda', 'disari', 5, 30, 1, x => x.toFixed(1) + '°')}${compact('plusminus', '#A3AFBD', 'Histerezis', 'histerezis', 0.1, 5, 1, x => '±' + x.toFixed(1) + '°')}${ui.sheet === 'time' && ui.tp ? timeSheet() : (ui.sheet === 'prof' ? profSheet() : '')}</div>`;
+}
+function programHTML() { return hasProg() ? progHTML2() : programOldHTML(); }
+
+/* ---------- Slave güç göstergesi ---------- */
+function powerIcon(v, stale) {
+  const g = '#A3AFBD', w = (n, c, lab) => `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${lab}">${ICON[n]}</svg>`;
+  if (stale || nv(v.slave_bagli)) return ic('batq', 28, g);
+  if (Number(v.slave_bagli) !== 1) return w('dash', g, 'Slave bağlantısı yok');
+  if (nv(v.slave_batarya)) return w('plugc', '#3DDC97', 'Slave harici güçte');
+  if (v.slave_sarj === true || (v.slave_sarj !== null && v.slave_sarj !== undefined && Number(v.slave_sarj) === 1)) return w('batc', '#3DDC97', 'Slave pili şarj oluyor');
+  return batteryIcon(v.slave_batarya);
+}
+function powerRow(v, deadAll) {
+  const g = '#A3AFBD';
+  if (deadAll || nv(v.slave_bagli)) return ['batq', g, '—', g];
+  if (Number(v.slave_bagli) !== 1) return ['dash', g, '—', g];
+  if (nv(v.slave_batarya)) return ['plugc', '#3DDC97', 'Harici güç', '#3DDC97'];
+  const L = Math.round(v.slave_batarya), ch = v.slave_sarj === true || (v.slave_sarj !== null && v.slave_sarj !== undefined && Number(v.slave_sarj) === 1);
+  return ch ? ['batc', '#3DDC97', 'Şarj oluyor · %' + L, '#3DDC97'] : ['bat', L < 20 ? '#FF6B6B' : '#3DDC97', '%' + L, undefined];
+}
+
+/* ---------- Model yükle ve yedekle ---------- */
+const GOOD_K = 'termostat.good';
+function goodGet() { const g = store.get(GOOD_K, null); return g && typeof g === 'object' ? g : { cur: null, prev: null }; }
+const numOrNull = x => (x === null || x === undefined || x === '' || !isFinite(Number(x))) ? null : Number(x);
+function noteGood(o, t) {
+  if (!o || typeof o !== 'object') return false;
+  const r = { ornek: numOrNull(o.ornek), isi_kapasitesi: numOrNull(o.isi_kapasitesi), isi_kaybi: numOrNull(o.isi_kaybi), ogrenilmis_yukselme: numOrNull(o.ogrenilmis_yukselme), ogrenilmis_soguma: numOrNull(o.ogrenilmis_soguma), t: t || Date.now() };
+  if (numOrNull(o.hazir) !== 1 || r.ornek === null || !(r.isi_kapasitesi > 0) || !(r.isi_kaybi > 0)) return false;
+  if (String(o.model_durum || '').startsWith('RED')) return false;
+  const g = goodGet();
+  if (g.cur && r.ornek < g.cur.ornek) return false;
+  if (g.cur && r.ornek === g.cur.ornek && r.isi_kapasitesi === g.cur.isi_kapasitesi && r.isi_kaybi === g.cur.isi_kaybi) return false;
+  if (g.cur && r.t - g.cur.t > 6 * 3600e3) g.prev = g.cur;
+  g.cur = r; store.set(GOOD_K, g); return true;
+}
+function fetchGoodModel() {
+  const b = activeBroker(), key = (b.topics.model ?? 'termostat-model').trim();
+  if (!key || key.includes('/') || !b.user || !b.key) return;
+  fetch(`https://io.adafruit.com/api/v2/${encodeURIComponent(b.user)}/feeds/${encodeURIComponent(key)}/data?limit=100`, { headers: { 'X-AIO-Key': b.key } })
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(a => { if (!Array.isArray(a)) return; let ch = false; for (const d of a.slice().reverse()) { try { let o = JSON.parse(d.value); if (typeof o === 'string') o = JSON.parse(o); if (noteGood(o, Date.parse(d.created_at))) ch = true; } catch (e) { } } if (ch && view().name === 'modelyukle') render(); })
+    .catch(() => { });
+}
+function csvRows(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else f += c;
+  }
+  row.push(f); if (row.length > 1 || row[0] !== '') rows.push(row);
+  return rows;
+}
+function toLoadModel(o) {
+  if (numOrNull(o.hazir) !== 1) throw new Error('Model hazır değil. Hazır olmayan model yüklenmez.');
+  const m = { isi_kapasitesi: numOrNull(o.isi_kapasitesi), isi_kaybi: numOrNull(o.isi_kaybi), ornek: numOrNull(o.ornek), hazir: 1 };
+  if (m.isi_kapasitesi === null || m.isi_kaybi === null || m.ornek === null) throw new Error('Isıtma hızı, ısı kaybı ve örnek sayısı gerekli.');
+  if (m.isi_kapasitesi < 0.0001 || m.isi_kapasitesi > 2) throw new Error('Isıtma hızı izin verilen aralığın dışında (0.0001–2).');
+  if (m.isi_kaybi < 0.0001 || m.isi_kaybi > 0.2) throw new Error('Isı kaybı izin verilen aralığın dışında (0.0001–0.20).');
+  m.ornek = Math.max(0, Math.round(m.ornek));
+  ['ogrenilmis_yukselme', 'ogrenilmis_soguma'].forEach(k => { const x = numOrNull(o[k]); if (x !== null) { if (x < 0 || x > 36000) throw new Error('Öğrenilmiş hız alanı aralık dışında (0–36000).'); m[k] = x; } });
+  return m;
+}
+function pickModel(text) {
+  text = String(text || '').trim(); if (!text) throw new Error('Yüklenecek içerik boş.');
+  const c = [];
+  const add = (s, t) => { try { let o = JSON.parse(s); if (typeof o === 'string') o = JSON.parse(o); if (o && typeof o === 'object' && !Array.isArray(o)) c.push({ o, t }); } catch (e) { } };
+  if (text[0] === '{') { text.split(/\r?\n/).forEach((l, i) => { l = l.trim(); if (l[0] === '{') add(l, i); }); if (!c.length) add(text, 0); }
+  else {
+    const rows = csvRows(text), head = (rows[0] || []).map(h => h.trim().toLowerCase()), vi = head.indexOf('value'), ci = head.indexOf('created_at');
+    if (vi < 0) throw new Error('Dosyada value sütunu yok. Adafruit’ten indirilen model CSV’si ya da tek satır JSON gerekli.');
+    for (let r = 1; r < rows.length; r++) { if (!rows[r][vi]) continue; const t = ci >= 0 ? Date.parse(String(rows[r][ci]).replace(' UTC', 'Z').replace(' ', 'T')) : NaN; add(rows[r][vi], isFinite(t) ? t : r); }
+  }
+  const ok = c.filter(x => numOrNull(x.o.hazir) === 1 && !String(x.o.model_durum || '').startsWith('RED'));
+  if (!c.length) throw new Error('Model satırı okunamadı. JSON biçimini kontrol et.');
+  if (!ok.length) throw new Error('Hazır (hazir=1) bir model satırı bulunamadı.');
+  ok.sort((a, b) => a.t - b.t);
+  return toLoadModel(ok[ok.length - 1].o);
+}
+function mdlPropose(text) { try { ui.mpend = pickModel(text); } catch (e) { toast(e.message); return; } render(); }
+function cmdId() { let id = Math.floor(Date.now() / 1000); const last = Number(store.get('termostat.cmdid', 0)) || 0; if (id <= last) id = last + 1; store.set('termostat.cmdid', id); return id; }
+function saveFile(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+const MDUR = { YOK: 'Model henüz hazır değil', HAZIR: 'Hazır', YUKLENDI: 'Model yüklendi', KABUL_EKSIK_ALAN: 'Yüklendi, eksik alanlar varsayılanla dolduruldu', RED_GECERSIZ_ARALIK: 'Reddedildi: değerler izin verilen aralığın dışında', KOMUT_KIMLIK_YOK: 'Reddedildi: komut kimliği yok', KOMUT_DAHA_ONCE: 'Bu komut daha önce uygulanmıştı' };
+const MYED = { YOK: 'Henüz gönderilmedi', GONDERILDI: 'Gönderildi', KONU_YOK: 'ntfy konusu tanımlı değil', MODEL_HAZIR_DEGIL: 'Model hazır değil, gönderilmedi', SAAT_YOK: 'Cihazda geçerli saat yok', BASLATILAMADI: 'Bağlantı başlatılamadı', KOMUT_KIMLIK_YOK: 'Komut kimliği yok' };
+const mdurText = c => c ? (MDUR[c] || c) : '—';
+const myedText = c => { if (!c) return '—'; if (MYED[c]) return MYED[c]; const h = /^HATA_(\d+)$/.exec(c); return h ? 'Gönderilemedi (HTTP ' + h[1] + ')' : c; };
+const tsText = t => t ? new Date(t * 1000).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+function mdlStatHTML() {
+  const m = modelView() || {}, row = (l, v, col) => `<div class="row" style="min-height:44px"><span style="font-size:16px">${l}</span><span style="font-size:16px;font-weight:600;text-align:right;${col ? 'color:' + col : ''}">${esc(v)}</span></div>`;
+  const yc = m.yedek === 'GONDERILDI' ? 'var(--green)' : (m.yedek && m.yedek !== 'YOK' ? 'var(--amber)' : '');
+  const dc = /^(RED|KOMUT)/.test(m.durum || '') ? 'var(--amber)' : '';
+  return row('Son yükleme sonucu', mdurText(m.durum), dc) + row('Yedek durumu', myedText(m.yedek), yc) + row('Son yedek', tsText(m.yson)) + row('Sonraki yedek', tsText(m.ysonraki));
+}
+function chipHTML() {
+  const a = S.v.model_yedek_eposta_ayarli;
+  if (a === null || a === undefined) return '<span style="color:var(--muted)"> · cihazdan bilgi gelmedi</span>';
+  return (a === true || Number(a) === 1) ? '<span style="color:var(--green);font-weight:600"> · ayarlı</span>' : '<span style="color:var(--muted)"> · ayarlı değil</span>';
+}
+function modelFill() {
+  if (view().name !== 'modelyukle') return;
+  const a = $('#m-stat'); if (a) a.innerHTML = mdlStatHTML();
+  const c = $('#m-chip'); if (c) c.innerHTML = chipHTML();
+}
+function modelYukleHTML() {
+  const c = goodGet().cur, pend = ui.mpend;
+  const kv = (l, v) => `<div class="row" style="min-height:36px"><span style="font-size:16px">${l}</span><b style="font-size:16px">${v}</b></div>`;
+  const conf = pend ? `<div class="card" style="border:1.5px solid var(--amber)" role="group" aria-label="Yüklenecek model"><b style="font-size:16px">Yüklenecek model</b>${kv('Isıtma hızı', pend.isi_kapasitesi + ' °C/dk')}${kv('Isı kaybı', pend.isi_kaybi)}${kv('Örnek sayısı', pend.ornek)}<span class="hint">Cihazdaki öğrenilmiş model bununla değişir.</span><div style="display:flex;gap:10px"><button class="btn ghost" style="flex:1;height:56px;border-radius:28px" data-act="mcancel">İptal</button><button class="btn" style="flex:1" data-act="mgo">Yükle</button></div></div>` : '';
+  return `<div class="page">${hdr('Model yükle')}
+<div class="sub">Modeli geri yükle</div>
+<button class="btn" data-act="mgood" ${c ? '' : 'disabled style="opacity:.4"'}>Son sağlıklı modeli yükle</button>
+<span class="hint" style="text-align:center;margin:-2px 0 0">${c ? new Date(c.t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + c.ornek + ' örnek' : 'Kayıtlı model yok. Model hazır olunca otomatik kaydedilir.'}</span>
+<button class="btn ghost" style="height:48px;border-radius:24px" data-act="mfile">Dosyadan yükle (CSV ya da JSON)</button><input type="file" id="m-file" accept=".csv,.json,.txt,text/plain,text/csv,application/json" style="display:none" aria-label="Model dosyası">
+<div class="field"><label for="m-paste" class="sub" style="margin:0">Ya da model satırını yapıştır</label><textarea id="m-paste" rows="3" spellcheck="false" autocapitalize="off" placeholder='{"isi_kapasitesi":0.05,"isi_kaybi":0.005,"ornek":100,"hazir":1}'></textarea></div>
+<button class="btn ghost" style="height:48px;border-radius:24px" data-act="mpaste">Yapıştırılanı kontrol et</button>
+${conf}
+<button class="btn ghost" style="height:48px;border-radius:24px" data-act="mdl">Modeli dosyaya kaydet</button>
+<div class="sub">E-posta yedeği</div>
+<div class="card"><div class="field"><label for="m-mail">E-posta adresi<span id="m-chip">${chipHTML()}</span></label><input id="m-mail" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Yeni adres gir"></div>
+<div class="field"><label for="m-topic">ntfy konusu</label><input id="m-topic" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(cfg.modelKonu || '')}"></div>
+<button class="btn ghost" data-act="mrand">Rastgele konu üret</button><span class="hint">ntfy.sh’ta konu adı tek koruma. Uzun ve tahmin edilemez olsun.</span>
+<div style="display:flex;gap:10px"><button class="btn" style="flex:1;height:48px;border-radius:24px" data-act="msave">Kaydet</button><button class="btn ghost" style="flex:1;height:48px;border-radius:24px" data-act="mtest">Test gönder</button></div></div>
+<div class="sub">Durum</div><div class="card" id="m-stat" style="padding:8px 16px">${mdlStatHTML()}</div></div>`;
+}
+
 /* ---------- Sistem ve Kalibrasyon ---------- */
 function sistemHTML() {
   const v = S.v, A = alarmInfo(), act = A && A.reset, deadAll = !!(A && A.blink === 'all');
@@ -759,7 +977,7 @@ function sistemHTML() {
   const pw = val('pencere_koruma'), pwOn = Number(pw) === 1;
   const sheet = ui.sheet ? sheetHTML() : '';
   return `<div class="page">${hdr('Sistem')}<div class="sub">Durum</div><div class="card" style="padding:8px 16px">
-${row(link[2], link[1], 'Slave bağlantısı', link[0], link[1])}${row('batq', '#A3AFBD', 'Slave pili', deadAll ? '—' : nv(v.slave_batarya) ? 'Veri yok' : '%' + Math.round(v.slave_batarya), deadAll || nv(v.slave_batarya) ? '#A3AFBD' : undefined)}
+${row(link[2], link[1], 'Slave bağlantısı', link[0], link[1])}${(() => { const w = powerRow(v, deadAll); return row(w[0], w[1], 'Slave güç', w[2], w[3]); })()}
 <div class="row" style="min-height:48px"><div style="display:flex;align-items:center;gap:12px">${ic(A ? A.icon : 'bell', 24, A ? (A.color === 'red' ? '#FF6B6B' : A.color === 'yellow' ? '#FFB020' : '#A3AFBD') : '#3DDC97')}<span style="font-size:16px">${A ? esc(A.title) : 'Alarm yok'}</span></div><button class="btn ghost" style="height:36px;padding:0 16px;border-radius:10px;border-width:1.5px;${act ? '' : 'opacity:.4'}" data-act="reset" ${act ? '' : 'disabled'} aria-label="Alarmı sıfırla">Sıfırla</button></div></div>
 <div class="sub">Sensörler</div><div class="card" style="padding:8px 16px">${sens('master', 'Dış sensör · master', 'suncloud', 'master_sensor_kodu', 'master_sicaklik_offset', 'master_nem_offset')}<div class="divider"></div>${sens('slave', 'Oda sensörü · slave', 'home', 'slave_sensor_kodu', 'slave_sicaklik_offset', 'slave_nem_offset')}</div>
 <div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;height:64px;padding:0 16px"><div style="display:flex;align-items:center;gap:12px">${ic('window', 24)}<span style="font-size:16px">Pencere koruması</span></div><button class="switch" role="switch" aria-checked="${pwOn}" aria-label="Pencere koruması" data-act="pwtoggle"></button></div>
@@ -774,7 +992,7 @@ function modelCard() {
   let when = 'Veri henüz gelmedi';
   if (m.t) { const dt = new Date(m.t), same = dt.toDateString() === new Date().toDateString(); when = 'Son güncelleme: ' + (same ? dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })); }
   else if (has('hazir')) when = 'Son güncelleme zamanı bilinmiyor';
-  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div><span class="hint">Salt okunur · ${when}</span>`;
+  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div><span class="hint">${when}</span><button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="go:modelyukle">${ic('upload', 22)}Yükle</button>`;
 }
 function sheetHTML() {
   const which = ui.sheet, key = which === 'master' ? 'master_sensor_kodu' : 'slave_sensor_kodu', cur = Number(val(key));
@@ -1022,10 +1240,10 @@ ICON.archive = '<rect x="3" y="4" width="18" height="5" rx="1"/>' + p('M5 9v10a1
 function fmtDur(ms) { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)} sa ${m % 60} dk`; }
 function grafikHTML() {
   const ch = buildChart(), { vs, t0, t1 } = ch, L = RANGES[G.range], days = L / 864e5;
-  const sT = stat(vs, 'os'), sD = stat(vs, 'ds'), sH = stat(vs, 'on'), rt = runtimeMs(t0, t1), sv = saving(t0, t1);
+  const sT = stat(vs, 'os'), sD = stat(vs, 'ds'), sH = stat(vs, 'on'), sDn = stat(vs, 'dn'), rt = runtimeMs(t0, t1), sv = saving(t0, t1);
   const ff = (st, k, d, pre, suf) => st ? { a: pre + st[k === 'avg' ? 'avg' : k].toFixed(d) + suf } : { a: '—' };
   const fm = (st, d, pre, suf) => st ? [pre + st.avg.toFixed(d) + suf, pre + st.max.toFixed(d) + suf, pre + st.min.toFixed(d) + suf] : ['—', '—', '—'];
-  const a1 = fm(sT, 1, '', '°'), a2 = fm(sD, 1, '', '°'), a3 = fm(sH, 0, '%', '');
+  const a1 = fm(sT, 1, '', '°'), a2 = fm(sD, 1, '', '°'), a3 = fm(sH, 0, '%', ''), a4 = fm(sDn, 0, '%', '');
   const en = cfg.energy || {}; let cost = '';
   if (sv && sv.ratio && Number(en.m3h) > 0) { const use = rt / 36e5 * Number(en.m3h), saved = (rt * (sv.ratio - 1)) / 36e5 * Number(en.m3h); cost = `Tahmini tüketim ≈ ${use.toFixed(0)} m³` + (saved > 0 ? `, tasarruf ≈ ${saved.toFixed(0)} m³` + (Number(en.price) > 0 ? ` (≈ ₺${(saved * Number(en.price)).toFixed(0)})` : '') : ''); }
   const nd = ARCH.veri.length ? Math.max(1, Math.ceil((ARCH.veri[ARCH.veri.length - 1].t - ARCH.veri[0].t) / 864e5)) : 0;
@@ -1040,8 +1258,8 @@ function grafikHTML() {
 <div id="gchart">${ch.svg}</div>${!ch.vs.length ? '<div class="note" role="status">' + ic('info', 20, '#A3AFBD') + '<span>Bu aralıkta veri yok</span></div>' : ''}
 <div class="note" style="font-size:12px"><span style="width:18px;height:8px;border-radius:2px;background:#FF8A3D;display:inline-block"></span>Kombi yanıyor</div>
 ${ch.gaps.slice(0, 3).map(g => `<div class="note" style="color:#FFB020">${ic('warn', 18, '#FFB020')}${fD(g[0])}${fD(g[0]) === fD(g[1]) ? '' : ' – ' + fD(g[1])} arası veri yok</div>`).join('')}</div>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${gstat('home', '#FF8A3D', 'İç sıcaklık', a1[0], a1[1], a1[2])}${gstat('suncloud', '#A3AFBD', 'Dış sıcaklık', a2[0], a2[1], a2[2])}${gstat('drop', '#4DA3FF', 'İç nem', a3[0], a3[1], a3[2])}
-<div class="card" style="gap:4px;padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)">${ic('flame', 20, '#FF8A3D')}Kombi çalışma</div><div style="font-size:30px;font-weight:600;line-height:36px">${ARCH.durum.length ? fmtDur(rt) : '—'}</div><div style="font-size:12px;color:var(--muted)">Toplam</div><div style="font-size:14px;font-weight:500;color:var(--muted)">${ARCH.durum.length ? 'Günde ort. ' + fmtDur(rt / days) : ''}</div></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${gstat('home', '#FF8A3D', 'İç sıcaklık', a1[0], a1[1], a1[2])}${gstat('suncloud', '#A3AFBD', 'Dış sıcaklık', a2[0], a2[1], a2[2])}${gstat('drop', '#4DA3FF', 'İç nem', a3[0], a3[1], a3[2])}${gstat('drop', '#A3AFBD', 'Dış nem', a4[0], a4[1], a4[2])}
+<div class="card" style="gap:4px;padding:12px 14px;grid-column:1/-1"><div style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)">${ic('flame', 20, '#FF8A3D')}Kombi çalışma</div><div style="font-size:30px;font-weight:600;line-height:36px">${ARCH.durum.length ? fmtDur(rt) : '—'}</div><div style="font-size:12px;color:var(--muted)">Toplam</div><div style="font-size:14px;font-weight:500;color:var(--muted)">${ARCH.durum.length ? 'Günde ort. ' + fmtDur(rt / days) : ''}</div></div></div>
 <div class="card" style="gap:8px"><div class="row" style="min-height:0"><div style="display:flex;align-items:center;gap:10px">${ic('leaf', 24, '#3DDC97')}<span style="font-size:16px;font-weight:600">Tahmini tasarruf</span></div><button class="iconbtn" style="margin:-8px -10px -8px 0;color:var(--muted)" data-act="energy" aria-label="Tasarruf ayarları">${ic('gear', 22)}</button></div>
 <div style="font-size:44px;font-weight:600;color:#3DDC97;line-height:48px;text-align:center">${sv ? '%' + Math.round(sv.pct) : '—'}</div>
 <div style="background:var(--surface2);border-radius:12px;padding:10px 12px;font-size:14px;color:#D3DAE2;text-align:center">${sv ? esc(sumMsg(sv.pct)) : 'Tasarruf için en az bir günlük veri gerekli.'}</div>${cost ? `<div class="hint" style="margin:0;text-align:center">${esc(cost)}</div>` : ''}</div>
@@ -1076,6 +1294,7 @@ function render() {
   else if (v.name === 'program') html = programHTML();
   else if (v.name === 'sistem') html = sistemHTML();
   else if (v.name === 'kalibrasyon') html = kalibHTML();
+  else if (v.name === 'modelyukle') html = modelYukleHTML();
   else if (titles[v.name]) html = stubHTML(titles[v.name]);
   else html = homeHTML();
   const old = $('.page'), sc = old && lastView === v.name ? old.scrollTop : 0;
@@ -1092,7 +1311,7 @@ document.addEventListener('click', e => {
     case 'menu': ui.menu = true; ui.balloon = null; render(); break;
     case 'close': ui.menu = false; ui.balloon = null; render(); break;
     case 'go': ui.menu = false; ui.balloon = null; go(arg); break;
-    case 'back': go({ brokeredit: 'brokers', kalibrasyon: 'sistem' }[view().name] || 'home'); break;
+    case 'back': go({ brokeredit: 'brokers', kalibrasyon: 'sistem', modelyukle: 'sistem' }[view().name] || 'home'); break;
     case 'balloon': ui.balloon = ui.balloon === arg ? null : arg; render(); break;
     case 'reset': sendCmd({ reset: 1 }); ui.balloon = null; render(); toast('Sıfırlama komutu gönderildi.'); break;
     case 'bmenu': ui.brokerMenu = ui.brokerMenu === arg ? null : arg; render(); break;
@@ -1133,7 +1352,7 @@ document.addEventListener('click', e => {
     case 'step': { const [n, d, lo, hi, dec] = arg.split(':'); stepVal(n, Number(d), Number(lo), Number(hi), Number(dec)); break; }
     case 'sheet': ui.sheet = arg; render(); break;
     case 'timeopen': { const [key, name] = arg.split(':'), c = parseClock(val(key)); if (c === null) break; ui.tp = { key, name, h: Math.floor(c / 60), m: c % 60 }; ui.sheet = 'time'; render(); break; }
-    case 'timesave': { const h = Number($('#tp-h').value), m = Number($('#tp-m').value), key = ui.tp && ui.tp.key; ui.sheet = null; ui.tp = null; if (key) setVal(key, `${h}:${String(m).padStart(2, '0')}`, 0); else render(); break; }
+    case 'timesave': { const h = Number($('#tp-h').value), m = Number($('#tp-m').value), key = ui.tp && ui.tp.key, rw = ui.tp && ui.tp.row; ui.sheet = null; ui.tp = null; if (rw) rowSet(rw.day, rw.idx, { min: h * 60 + m }); else if (key) setVal(key, `${h}:${String(m).padStart(2, '0')}`, 0); else render(); break; }
     case 'sheetclose': ui.sheet = null; render(); break;
     case 'pick': { const j = arg.lastIndexOf(':'); ui.sheet = null; setVal(arg.slice(0, j), Number(arg.slice(j + 1)), 0); break; }
     case 'pwtoggle': setVal('pencere_koruma', Number(val('pencere_koruma')) === 1 ? 0 : 1, 0); break;
@@ -1145,11 +1364,31 @@ document.addEventListener('click', e => {
     case 'csvdl': downloadCSV(); render(); break;
     case 'energy': ui.sheet = 'energy'; render(); break;
     case 'energysave': { const g = i => $('#' + i).value.trim().replace(',', '.'); cfg.energy = { price: g('e-price'), m3h: g('e-m3h'), ref: g('e-ref') }; saveCfg(); ui.sheet = null; render(); toast('Kaydedildi.'); break; }
+    case 'progtab': ui.pd = arg; render(); break;
+    case 'rowadd': rowAdd(arg); break;
+    case 'rowdel': { const [d, i] = arg.split(':'); rowDel(d, Number(i)); break; }
+    case 'rowtime': { const [d, i] = arg.split(':'), r = progRows(d)[Number(i)]; if (!r) break; ui.tp = { key: null, row: { day: d, idx: Number(i) }, name: PROFILES[r.p].n, h: Math.floor(r.min / 60), m: r.min % 60 }; ui.sheet = 'time'; render(); break; }
+    case 'rowprof': { const [d, i] = arg.split(':'); ui.pr = { day: d, idx: Number(i) }; ui.sheet = 'prof'; render(); break; }
+    case 'rowpick': { const pr = ui.pr; ui.sheet = null; ui.pr = null; if (pr) rowSet(pr.day, pr.idx, { p: Number(arg) }); else render(); break; }
+    case 'mgood': { const g = goodGet(); if (!g.cur) { toast('Kayıtlı sağlıklı model yok.'); break; } try { ui.mpend = toLoadModel(Object.assign({}, g.cur, { hazir: 1 })); } catch (err) { toast(err.message); break; } render(); break; }
+    case 'mfile': { const f = $('#m-file'); if (f) f.click(); break; }
+    case 'mpaste': { const t = $('#m-paste'); mdlPropose(t ? t.value : ''); break; }
+    case 'mcancel': ui.mpend = null; render(); break;
+    case 'mgo': { if (!ui.mpend) break; if (sendCmd({ model_yukle_id: cmdId(), model_yukle: ui.mpend })) toast('Model cihaza gönderildi. Sonuç aşağıda görünecek.'); ui.mpend = null; render(); break; }
+    case 'mdl': { const c = goodGet().cur; if (!c) { toast('Kaydedilecek sağlıklı model yok.'); break; } const o = { isi_kapasitesi: c.isi_kapasitesi, isi_kaybi: c.isi_kaybi, ornek: c.ornek, hazir: 1 }; ['ogrenilmis_yukselme', 'ogrenilmis_soguma'].forEach(k => { if (c[k] !== null && c[k] !== undefined) o[k] = c[k]; }); o.ts = Math.floor(c.t / 1000); saveFile('termostat-model-' + new Date(c.t).toISOString().slice(0, 10) + '.json', JSON.stringify(o) + '\n', 'application/json'); break; }
+    case 'mrand': { const a = new Uint8Array(12); crypto.getRandomValues(a); const el = $('#m-topic'); if (el) el.value = 'ev-termostat-' + Array.from(a, x => x.toString(16).padStart(2, '0')).join('') + '-model-yedek'; break; }
+    case 'msave': { const mail = ($('#m-mail').value || '').trim(), topic = ($('#m-topic').value || '').trim(), o = {};
+      if (mail) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { toast('E-posta adresi geçersiz.'); break; } o.model_yedek_eposta = mail; }
+      if (topic) { if (!/^[A-Za-z0-9_-]{16,64}$/.test(topic)) { toast('Konu 16–64 karakter olmalı. Harf, rakam, - ve _ kullanılabilir.'); break; } o.model_yedek_konu = topic; }
+      if (!Object.keys(o).length) { toast('Kaydedilecek bir şey yok.'); break; }
+      if (sendCmd(o)) { if (topic) { cfg.modelKonu = topic; saveCfg(); } $('#m-mail').value = ''; toast('Gönderildi. Cihaz onaylayınca “ayarlı” görünür.'); } break; }
+    case 'mtest': { const a = S.v.model_yedek_eposta_ayarli; if (!(a === true || (a !== null && a !== undefined && Number(a) === 1))) { toast('Önce e-posta adresini kaydet. Cihaz onaylayınca test gönderebilirsin.'); break; } if (sendCmd({ model_yedek_simdi: true, model_yedek_simdi_id: cmdId() })) toast('Test isteği gönderildi. Sonuç aşağıda görünecek.'); break; }
     case 'keysreset': cfg.keys = Object.assign({}, DEFAULT_KEYS); saveCfg(); render(); toast('Varsayılana dönüldü.'); break;
   }
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t && t.id === 'm-file' && t.files && t.files[0]) { t.files[0].text().then(tx => mdlPropose(tx)).catch(() => toast('Dosya okunamadı.')); t.value = ''; return; }
   if (t && t.id === 'csv-file' && t.files && t.files[0]) {
     t.files[0].text().then(tx => { try { const n = csvImport(tx); toast(n ? `${n} kayıt içe aktarıldı.` : 'Dosyada geçerli kayıt bulunamadı.'); } catch (err) { toast('CSV okunamadı: ' + err.message); } render(); });
     return;
@@ -1157,7 +1396,7 @@ document.addEventListener('change', e => {
   if (!t || !t.dataset || !t.dataset.time || !t.value) return;
   const [h, m] = t.value.split(':'); setVal(t.dataset.time, `${Number(h)}:${m}`, 0);
 });
-window.addEventListener('hashchange', () => { ui.sheet = null; ui.menu = false; ui.balloon = null; ui.brokerMenu = null; render(); if (view().name === 'grafik' && (!S.sync.last || Date.now() - S.sync.last > 120000)) syncNow(false); });
+window.addEventListener('hashchange', () => { ui.sheet = null; ui.mpend = null; ui.menu = false; ui.balloon = null; ui.brokerMenu = null; render(); if (view().name === 'grafik' && (!S.sync.last || Date.now() - S.sync.last > 120000)) syncNow(false); });
 document.addEventListener('visibilitychange', () => {
   const b = activeBroker();
   if (!document.hidden && !S.demo && S.conn !== 'bagli' && S.conn !== 'baglaniyor' && b.autoConnect && !S.authError && Date.now() - lastAttempt > 5000 && canConnect(b)) { backoff = 0; connect(); }
