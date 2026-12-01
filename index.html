@@ -383,7 +383,7 @@ function onMessage(topic, text) {
 /* Öğrenme modülü: salt okunur, S.v'ye karışmaz (dis_sicaklik veri feed'indekini ezmesin) */
 function modelFrom(o) {
   const K = cfg.keys, g = k => o[K['model_' + k] || k], n = x => (x === null || x === undefined || x === '' || !isFinite(Number(x))) ? null : Number(x);
-  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')), ogrenilmis_yukselme: n(o.ogrenilmis_yukselme), ogrenilmis_soguma: n(o.ogrenilmis_soguma), durum: o.model_durum == null ? null : String(o.model_durum), yedek: o.model_yedek_durum == null ? null : String(o.model_yedek_durum), yson: n(o.model_yedek_son_ts), ysonraki: n(o.model_yedek_sonraki_ts) };
+  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')), ogrenilmis_yukselme: n(o.ogrenilmis_yukselme), ogrenilmis_soguma: n(o.ogrenilmis_soguma), durum: o.model_durum == null ? null : String(o.model_durum), komut: o.model_komut_durum != null ? String(o.model_komut_durum) : (/^(YUKLENDI|KABUL_EKSIK_ALAN|RED_|KOMUT_)/.test(String(o.model_durum)) ? String(o.model_durum) : null), yedek: o.model_yedek_durum == null ? null : String(o.model_yedek_durum), yson: n(o.model_yedek_son_ts), ysonraki: n(o.model_yedek_sonraki_ts) };
 }
 const DEMO_MODEL = { hazir: 1, ornek: 12, isi_kapasitesi: 0.18, isi_kaybi: 0.04, dis_sicaklik: 17.0, fallback: 0, t: Date.now() - 7 * 60000 };
 const modelView = () => S.demo ? Object.assign({}, DEMO_MODEL, demoCur === 'slave' ? { fallback: 1 } : {}) : S.model;
@@ -930,15 +930,15 @@ function mdlPropose(text) { try { ui.mpend = pickModel(text); } catch (e) { toas
 function cmdId() { let id = Math.floor(Date.now() / 1000); const last = Number(store.get('termostat.cmdid', 0)) || 0; if (id <= last) id = last + 1; store.set('termostat.cmdid', id); return id; }
 function saveFile(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 const MDUR = { YOK: 'Model henüz hazır değil', HAZIR: 'Hazır', YUKLENDI: 'Model yüklendi', KABUL_EKSIK_ALAN: 'Yüklendi, eksik alanlar varsayılanla dolduruldu', RED_GECERSIZ_ARALIK: 'Reddedildi: değerler izin verilen aralığın dışında', KOMUT_KIMLIK_YOK: 'Reddedildi: komut kimliği yok', KOMUT_DAHA_ONCE: 'Bu komut daha önce uygulanmıştı' };
-const MYED = { YOK: 'Henüz gönderilmedi', GONDERILDI: 'Gönderildi', KONU_YOK: 'ntfy konusu tanımlı değil', MODEL_HAZIR_DEGIL: 'Model hazır değil, gönderilmedi', SAAT_YOK: 'Cihazda geçerli saat yok', BASLATILAMADI: 'Bağlantı başlatılamadı', KOMUT_KIMLIK_YOK: 'Komut kimliği yok' };
+const MYED = { YOK: 'Henüz gönderilmedi', GONDERILDI: 'Gönderildi', KONU_YOK: 'ntfy konusu tanımlı değil', MODEL_HAZIR_DEGIL: 'Model hazır değil, gönderilmedi', MODEL_ORNEK_AZ: 'Yedek için en az 100 örnek gerekli', SAAT_YOK: 'Cihazda geçerli saat yok', BASLATILAMADI: 'Bağlantı başlatılamadı', KOMUT_KIMLIK_YOK: 'Komut kimliği yok' };
 const mdurText = c => c ? (MDUR[c] || c) : '—';
 const myedText = c => { if (!c) return '—'; if (MYED[c]) return MYED[c]; const h = /^HATA_(\d+)$/.exec(c); return h ? 'Gönderilemedi (HTTP ' + h[1] + ')' : c; };
 const tsText = t => t ? new Date(t * 1000).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 function mdlStatHTML() {
   const m = modelView() || {}, row = (l, v, col) => `<div class="row" style="min-height:44px"><span style="font-size:16px">${l}</span><span style="font-size:16px;font-weight:600;text-align:right;${col ? 'color:' + col : ''}">${esc(v)}</span></div>`;
   const yc = m.yedek === 'GONDERILDI' ? 'var(--green)' : (m.yedek && m.yedek !== 'YOK' ? 'var(--amber)' : '');
-  const dc = /^(RED|KOMUT)/.test(m.durum || '') ? 'var(--amber)' : '';
-  return row('Son yükleme sonucu', (m.durum === 'YOK' && Number(m.hazir) === 1) ? '—' : mdurText(m.durum), dc) + row('Yedek durumu', myedText(m.yedek), yc) + row('Son yedek', tsText(m.yson)) + row('Sonraki yedek', tsText(m.ysonraki));
+  const dc = /^(RED|KOMUT)/.test(m.komut || '') ? 'var(--amber)' : '';
+  return row('Son yükleme sonucu', (!m.komut || m.komut === 'YOK') ? '—' : mdurText(m.komut), dc) + row('Yedek durumu', myedText(m.yedek), yc) + row('Son yedek', tsText(m.yson)) + row('Sonraki yedek', tsText(m.ysonraki));
 }
 function chipHTML() {
   const a = S.v.model_yedek_eposta_ayarli;
