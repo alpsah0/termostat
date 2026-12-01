@@ -860,13 +860,18 @@ function powerRow(v, deadAll) {
 }
 
 /* ---------- Model yükle ve yedekle ---------- */
-const GOOD_K = 'termostat.good';
-function goodGet() { const g = store.get(GOOD_K, null); return g && typeof g === 'object' ? g : { cur: null, prev: null }; }
+const GOOD_K = 'termostat.good', MIN_GOOD = 100;
+function goodGet() {
+  const g = store.get(GOOD_K, null); if (!g || typeof g !== 'object') return { cur: null, prev: null };
+  if (g.cur && !(g.cur.ornek >= MIN_GOOD)) g.cur = null;
+  if (g.prev && !(g.prev.ornek >= MIN_GOOD)) g.prev = null;
+  return g;
+}
 const numOrNull = x => (x === null || x === undefined || x === '' || !isFinite(Number(x))) ? null : Number(x);
 function noteGood(o, t) {
   if (!o || typeof o !== 'object') return false;
   const r = { ornek: numOrNull(o.ornek), isi_kapasitesi: numOrNull(o.isi_kapasitesi), isi_kaybi: numOrNull(o.isi_kaybi), ogrenilmis_yukselme: numOrNull(o.ogrenilmis_yukselme), ogrenilmis_soguma: numOrNull(o.ogrenilmis_soguma), t: t || Date.now() };
-  if (numOrNull(o.hazir) !== 1 || r.ornek === null || !(r.isi_kapasitesi > 0) || !(r.isi_kaybi > 0)) return false;
+  if (numOrNull(o.hazir) !== 1 || r.ornek === null || r.ornek < MIN_GOOD || !(r.isi_kapasitesi > 0) || !(r.isi_kaybi > 0)) return false;
   if (String(o.model_durum || '').startsWith('RED')) return false;
   const g = goodGet();
   if (g.cur && r.ornek < g.cur.ornek) return false;
@@ -933,7 +938,7 @@ function mdlStatHTML() {
   const m = modelView() || {}, row = (l, v, col) => `<div class="row" style="min-height:44px"><span style="font-size:16px">${l}</span><span style="font-size:16px;font-weight:600;text-align:right;${col ? 'color:' + col : ''}">${esc(v)}</span></div>`;
   const yc = m.yedek === 'GONDERILDI' ? 'var(--green)' : (m.yedek && m.yedek !== 'YOK' ? 'var(--amber)' : '');
   const dc = /^(RED|KOMUT)/.test(m.durum || '') ? 'var(--amber)' : '';
-  return row('Son yükleme sonucu', mdurText(m.durum), dc) + row('Yedek durumu', myedText(m.yedek), yc) + row('Son yedek', tsText(m.yson)) + row('Sonraki yedek', tsText(m.ysonraki));
+  return row('Son yükleme sonucu', (m.durum === 'YOK' && Number(m.hazir) === 1) ? '—' : mdurText(m.durum), dc) + row('Yedek durumu', myedText(m.yedek), yc) + row('Son yedek', tsText(m.yson)) + row('Sonraki yedek', tsText(m.ysonraki));
 }
 function chipHTML() {
   const a = S.v.model_yedek_eposta_ayarli;
@@ -948,11 +953,11 @@ function modelFill() {
 function modelYukleHTML() {
   const c = goodGet().cur, pend = ui.mpend;
   const kv = (l, v) => `<div class="row" style="min-height:36px"><span style="font-size:16px">${l}</span><b style="font-size:16px">${v}</b></div>`;
-  const conf = pend ? `<div class="card" style="border:1.5px solid var(--amber)" role="group" aria-label="Yüklenecek model"><b style="font-size:16px">Yüklenecek model</b>${kv('Isıtma hızı', pend.isi_kapasitesi + ' °C/dk')}${kv('Isı kaybı', pend.isi_kaybi)}${kv('Örnek sayısı', pend.ornek)}<span class="hint">Cihazdaki öğrenilmiş model bununla değişir.</span><div style="display:flex;gap:10px"><button class="btn ghost" style="flex:1;height:56px;border-radius:28px" data-act="mcancel">İptal</button><button class="btn" style="flex:1" data-act="mgo">Yükle</button></div></div>` : '';
+  const conf = pend ? `<div class="card" style="border:1.5px solid var(--amber)" role="group" aria-label="Yüklenecek model"><b style="font-size:16px">Yüklenecek model</b>${kv('Isıtma hızı', pend.isi_kapasitesi + ' °C/dk')}${kv('Isı kaybı', pend.isi_kaybi)}${kv('Örnek sayısı', pend.ornek)}${pend.ornek < MIN_GOOD ? '<span class="hint" style="color:var(--amber)">Bu modelde 100\'den az örnek var, zayıf olabilir.</span>' : ''}<span class="hint">Cihazdaki öğrenilmiş model bununla değişir.</span><div style="display:flex;gap:10px"><button class="btn ghost" style="flex:1;height:56px;border-radius:28px" data-act="mcancel">İptal</button><button class="btn" style="flex:1" data-act="mgo">Yükle</button></div></div>` : '';
   return `<div class="page">${hdr('Yedekle ve yükle')}
 <div class="sub">Modeli geri yükle</div>
 <button class="btn" data-act="mgood" ${c ? '' : 'disabled style="opacity:.4"'}>Son sağlıklı modeli yükle</button>
-<span class="hint" style="text-align:center;margin:-2px 0 0">${c ? new Date(c.t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + c.ornek + ' örnek' : 'Kayıtlı model yok. Model hazır olunca otomatik kaydedilir.'}</span>
+<span class="hint" style="text-align:center;margin:-2px 0 0">${c ? new Date(c.t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + c.ornek + ' örnek' : 'Kayıtlı model yok. Model 100 örneğe ulaşınca otomatik kaydedilir.'}</span>
 <button class="btn ghost" style="height:48px;border-radius:24px" data-act="mfile">Dosyadan yükle (CSV ya da JSON)</button><input type="file" id="m-file" accept=".csv,.json,.txt,text/plain,text/csv,application/json" style="display:none" aria-label="Model dosyası">
 <div class="field"><label for="m-paste" class="sub" style="margin:0">Ya da model satırını yapıştır</label><textarea id="m-paste" rows="3" spellcheck="false" autocapitalize="off" placeholder='{"isi_kapasitesi":0.05,"isi_kaybi":0.005,"ornek":100,"hazir":1}'></textarea></div>
 <button class="btn ghost" style="height:48px;border-radius:24px" data-act="mpaste">Yapıştırılanı kontrol et</button>
@@ -1442,7 +1447,7 @@ document.addEventListener('click', e => {
     case 'mpaste': { const t = $('#m-paste'); mdlPropose(t ? t.value : ''); break; }
     case 'mcancel': ui.mpend = null; render(); break;
     case 'mgo': { if (!ui.mpend) break; if (sendCmd({ model_yukle_id: cmdId(), model_yukle: ui.mpend })) toast('Model cihaza gönderildi. Sonuç aşağıda görünecek.'); ui.mpend = null; render(); break; }
-    case 'mdl': { const c = goodGet().cur; if (!c) { toast('Kaydedilecek sağlıklı model yok.'); break; } const o = { isi_kapasitesi: c.isi_kapasitesi, isi_kaybi: c.isi_kaybi, ornek: c.ornek, hazir: 1 }; ['ogrenilmis_yukselme', 'ogrenilmis_soguma'].forEach(k => { if (c[k] !== null && c[k] !== undefined) o[k] = c[k]; }); o.ts = Math.floor(c.t / 1000); saveFile('termostat-model-' + new Date(c.t).toISOString().slice(0, 10) + '.json', JSON.stringify(o) + '\n', 'application/json'); break; }
+    case 'mdl': { const c = goodGet().cur; if (!c) { toast('Kaydedilecek sağlıklı model yok (en az 100 örnek gerekir).'); break; } const o = { isi_kapasitesi: c.isi_kapasitesi, isi_kaybi: c.isi_kaybi, ornek: c.ornek, hazir: 1 }; ['ogrenilmis_yukselme', 'ogrenilmis_soguma'].forEach(k => { if (c[k] !== null && c[k] !== undefined) o[k] = c[k]; }); o.ts = Math.floor(c.t / 1000); saveFile('termostat-model-' + new Date(c.t).toISOString().slice(0, 10) + '.json', JSON.stringify(o) + '\n', 'application/json'); break; }
     case 'mrand': { const a = new Uint8Array(12); crypto.getRandomValues(a); const el = $('#m-topic'); if (el) el.value = 'ev-termostat-' + Array.from(a, x => x.toString(16).padStart(2, '0')).join('') + '-model-yedek'; break; }
     case 'msave': { const mail = ($('#m-mail').value || '').trim(), topic = ($('#m-topic').value || '').trim(), o = {};
       if (mail) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { toast('E-posta adresi geçersiz.'); break; } o.model_yedek_eposta = mail; }
