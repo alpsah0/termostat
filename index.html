@@ -949,7 +949,7 @@ function modelYukleHTML() {
   const c = goodGet().cur, pend = ui.mpend;
   const kv = (l, v) => `<div class="row" style="min-height:36px"><span style="font-size:16px">${l}</span><b style="font-size:16px">${v}</b></div>`;
   const conf = pend ? `<div class="card" style="border:1.5px solid var(--amber)" role="group" aria-label="Yüklenecek model"><b style="font-size:16px">Yüklenecek model</b>${kv('Isıtma hızı', pend.isi_kapasitesi + ' °C/dk')}${kv('Isı kaybı', pend.isi_kaybi)}${kv('Örnek sayısı', pend.ornek)}<span class="hint">Cihazdaki öğrenilmiş model bununla değişir.</span><div style="display:flex;gap:10px"><button class="btn ghost" style="flex:1;height:56px;border-radius:28px" data-act="mcancel">İptal</button><button class="btn" style="flex:1" data-act="mgo">Yükle</button></div></div>` : '';
-  return `<div class="page">${hdr('Model yükle')}
+  return `<div class="page">${hdr('Yedekle ve yükle')}
 <div class="sub">Modeli geri yükle</div>
 <button class="btn" data-act="mgood" ${c ? '' : 'disabled style="opacity:.4"'}>Son sağlıklı modeli yükle</button>
 <span class="hint" style="text-align:center;margin:-2px 0 0">${c ? new Date(c.t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + c.ornek + ' örnek' : 'Kayıtlı model yok. Model hazır olunca otomatik kaydedilir.'}</span>
@@ -963,7 +963,73 @@ ${conf}
 <div class="field"><label for="m-topic">ntfy konusu</label><input id="m-topic" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(cfg.modelKonu || '')}"></div>
 <button class="btn ghost" data-act="mrand">Rastgele konu üret</button><span class="hint">ntfy.sh’ta konu adı tek koruma. Uzun ve tahmin edilemez olsun.</span>
 <div style="display:flex;gap:10px"><button class="btn" style="flex:1;height:48px;border-radius:24px" data-act="msave">Kaydet</button><button class="btn ghost" style="flex:1;height:48px;border-radius:24px" data-act="mtest">Test gönder</button></div></div>
-<div class="sub">Durum</div><div class="card" id="m-stat" style="padding:8px 16px">${mdlStatHTML()}</div></div>`;
+<div class="sub">Durum</div><div class="card" id="m-stat" style="padding:8px 16px">${mdlStatHTML()}</div>
+<div class="sub">Cihaz ayarları</div>
+<span class="hint">Profil sıcaklıkları, programlar, sensör ve kalibrasyon ayarları. Kart değişince tek adımda geri yüklenir.</span>
+<button class="btn ghost" style="height:48px;border-radius:24px" data-act="sset">Ayarları dosyaya kaydet</button>
+<button class="btn ghost" style="height:48px;border-radius:24px" data-act="sfile">Ayarları dosyadan yükle</button><input type="file" id="s-file" accept=".json,.txt,application/json,text/plain" style="display:none" aria-label="Ayar dosyası">
+${ui.spend ? settingsConfirmHTML(ui.spend) : ''}</div>`;
+}
+
+/* ---------- Ayar yedeği ve model uyarıları ---------- */
+const SET_NUM = { konfor: [5, 30], ekonomi: [5, 30], gece: [5, 30], disari: [5, 30], manuel_hedef: [5, 30], histerezis: [0.1, 5], master_sicaklik_offset: [-5, 5], slave_sicaklik_offset: [-5, 5], master_nem_offset: [-20, 20], slave_nem_offset: [-20, 20] };
+const SET_INT = { master_sensor_kodu: [0, SENSORS.length - 1], slave_sensor_kodu: [0, SENSORS.length - 1], pencere_koruma: [0, 1] };
+const SET_NAMES = { konfor: 'Konfor', ekonomi: 'Ekonomi', gece: 'Gece', disari: 'Dışarıda', manuel_hedef: 'Manuel hedef', histerezis: 'Histerezis', master_sicaklik_offset: 'Dış sensör sıcaklık düzeltmesi', slave_sicaklik_offset: 'Oda sensörü sıcaklık düzeltmesi', master_nem_offset: 'Dış sensör nem düzeltmesi', slave_nem_offset: 'Oda sensörü nem düzeltmesi', master_sensor_kodu: 'Dış sensör modeli', slave_sensor_kodu: 'Oda sensörü modeli', pencere_koruma: 'Pencere koruması' };
+const OLD_TIMES = ['konfor_saat', 'ekonomi_saat', 'gece_saat'];
+const round1 = (k, x) => k.endsWith('nem_offset') ? Math.round(x) : Math.round(x * 10) / 10;
+function settingsSnapshot() {
+  const o = {};
+  Object.keys(SET_NUM).forEach(k => { const x = numOrNull(S.v[k]); if (x !== null) o[k] = round1(k, x); });
+  Object.keys(SET_INT).forEach(k => { const x = numOrNull(S.v[k]); if (x !== null) o[k] = Math.round(x); });
+  if (hasProg()) ['hi', 'hs'].forEach(d => { o[PROG[d]] = progRows(d).map(r => ({ aktif: true, saat: hhmm(r.min), profil: PKEYS[r.p] })); });
+  else OLD_TIMES.forEach(k => { const m = parseClock(S.v[k]); if (m !== null) o[k] = hhmm(m); });
+  return o;
+}
+function parseSettings(text) {
+  let o; try { o = JSON.parse(String(text || '').trim()); } catch (e) { throw new Error('Geçerli bir ayar dosyası değil.'); }
+  if (o && o.ayar && typeof o.ayar === 'object') o = o.ayar;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Ayar dosyası biçimi tanınmadı.');
+  const out = {}, notes = [];
+  for (const [k, [lo, hi]] of Object.entries(SET_NUM)) { if (o[k] === undefined || o[k] === null) continue; const x = numOrNull(o[k]); if (x === null || x < lo || x > hi) throw new Error(SET_NAMES[k] + ' geçersiz (' + lo + ' ile ' + hi + ' arası olmalı).'); out[k] = round1(k, x); }
+  for (const [k, [lo, hi]] of Object.entries(SET_INT)) { if (o[k] === undefined || o[k] === null) continue; const x = numOrNull(o[k]); if (x === null || !Number.isInteger(x) || x < lo || x > hi) throw new Error(SET_NAMES[k] + ' geçersiz.'); out[k] = x; }
+  ['hi', 'hs'].forEach(d => {
+    const key = PROG[d]; if (o[key] === undefined) return;
+    if (!Array.isArray(o[key])) throw new Error('Program biçimi geçersiz.');
+    const act = o[key].filter(r => r && r.aktif !== false && r.aktif !== 0);
+    if (act.length > 4) throw new Error('Programda 4 satırdan fazla var.');
+    const rows = normRows(act); if (rows.length !== act.length) throw new Error('Programda geçersiz ya da aynı saatte iki satır var.');
+    out[key] = rows.map(r => ({ aktif: true, saat: hhmm(r.min), profil: PKEYS[r.p] }));
+  });
+  OLD_TIMES.forEach(k => { if (o[k] === undefined) return; const m = parseClock(o[k]); if (m === null) throw new Error('Saat ayarı geçersiz: ' + k); out[k] = hhmm(m); });
+  const hadNew = !!(out[PROG.hi] || out[PROG.hs]), hadOld = OLD_TIMES.some(k => out[k]);
+  if (hasProg()) { if (hadOld) { OLD_TIMES.forEach(k => delete out[k]); if (!hadNew) notes.push('Dosyada yeni program yok, eski saat ayarları yüklenmedi.'); } }
+  else if (hadNew) { delete out[PROG.hi]; delete out[PROG.hs]; notes.push('Cihaz yazılımı eski olduğu için programlar yüklenmedi.'); }
+  if (!Object.keys(out).length) throw new Error('Dosyada yüklenecek ayar bulunamadı.');
+  return { set: out, notes };
+}
+function settingsConfirmHTML(p) {
+  const s = p.set, kv = (l, v) => `<div class="row" style="min-height:36px;align-items:flex-start;padding:6px 0"><span style="font-size:15px">${l}</span><b style="font-size:15px;text-align:right">${v}</b></div>`;
+  const rows = [];
+  const t = ['konfor', 'ekonomi', 'gece'].filter(k => k in s).map(k => SET_NAMES[k] + ' ' + s[k].toFixed(1) + '°');
+  if (t.length) rows.push(kv('Profil sıcaklıkları', t.join(' · ')));
+  const e = [];
+  if ('disari' in s) e.push('Dışarıda ' + s.disari.toFixed(1) + '°'); if ('histerezis' in s) e.push('Histerezis ±' + s.histerezis.toFixed(1) + '°'); if ('manuel_hedef' in s) e.push('Manuel ' + s.manuel_hedef.toFixed(1) + '°');
+  if (e.length) rows.push(kv('Diğer sıcaklıklar', e.join(' · ')));
+  const pr = []; if (s[PROG.hi]) pr.push('Hafta içi ' + s[PROG.hi].length + ' satır'); if (s[PROG.hs]) pr.push('Hafta sonu ' + s[PROG.hs].length + ' satır');
+  if (pr.length) rows.push(kv('Program', pr.join(' · '))); else if (OLD_TIMES.some(k => k in s)) rows.push(kv('Program', 'Eski saat ayarları'));
+  const n = Object.keys(s).filter(k => /offset|sensor_kodu|pencere/.test(k)).length;
+  if (n) rows.push(kv('Sensör ve kalibrasyon', n + ' ayar'));
+  return `<div class="card" style="border:1.5px solid var(--amber)" role="group" aria-label="Yüklenecek ayarlar"><b style="font-size:16px">Yüklenecek ayarlar</b>${rows.join('')}${p.notes.map(x => `<span class="hint">${esc(x)}</span>`).join('')}<span class="hint">Cihazdaki ayarlar bunlarla değişir.</span><div style="display:flex;gap:10px"><button class="btn ghost" style="flex:1;height:56px;border-radius:28px" data-act="scancel">İptal</button><button class="btn" style="flex:1" data-act="sgo">Yükle</button></div></div>`;
+}
+function modelWarns(m) {
+  const w = [], has = k => m[k] !== null && m[k] !== undefined;
+  if (has('hazir') && !has('dis_sicaklik')) w.push('Dış sensör verisi yok, model yeni örnek alamıyor.');
+  const err = m.yedek && (['KONU_YOK', 'SAAT_YOK', 'BASLATILAMADI'].includes(m.yedek) || /^HATA_/.test(m.yedek));
+  if (err) w.push('Model yedeği gönderilemiyor: ' + myedText(m.yedek) + '.');
+  else if (m.yson && Date.now() / 1000 - m.yson > 35 * 86400) w.push('Son model yedeği 35 günden eski.');
+  const a = S.v.model_yedek_eposta_ayarli;
+  if (Number(m.hazir) === 1 && (a === false || (a !== null && a !== undefined && Number(a) === 0))) w.push('Model hazır ama yedek için e-posta adresi tanımlı değil.');
+  return w;
 }
 
 /* ---------- Sistem ve Kalibrasyon ---------- */
@@ -992,7 +1058,8 @@ function modelCard() {
   let when = 'Veri henüz gelmedi';
   if (m.t) { const dt = new Date(m.t), same = dt.toDateString() === new Date().toDateString(); when = 'Son güncelleme: ' + (same ? dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })); }
   else if (has('hazir')) when = 'Son güncelleme zamanı bilinmiyor';
-  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div><span class="hint">${when}</span><button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="go:modelyukle">${ic('upload', 22)}Yükle</button>`;
+  const warnHTML = modelWarns(m).map(t => `<div class="note" role="status">${ic('info', 20, '#FFB020')}<span>${esc(t)}</span></div>`).join('');
+  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div>${warnHTML}<span class="hint">${when}</span><button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="go:modelyukle">${ic('upload', 22)}Yedekle ve yükle</button>`;
 }
 function sheetHTML() {
   const which = ui.sheet, key = which === 'master' ? 'master_sensor_kodu' : 'slave_sensor_kodu', cur = Number(val(key));
@@ -1383,11 +1450,19 @@ document.addEventListener('click', e => {
       if (!Object.keys(o).length) { toast('Kaydedilecek bir şey yok.'); break; }
       if (sendCmd(o)) { if (topic) { cfg.modelKonu = topic; saveCfg(); } $('#m-mail').value = ''; toast('Gönderildi. Cihaz onaylayınca “ayarlı” görünür.'); } break; }
     case 'mtest': { const a = S.v.model_yedek_eposta_ayarli; if (!(a === true || (a !== null && a !== undefined && Number(a) === 1))) { toast('Önce e-posta adresini kaydet. Cihaz onaylayınca test gönderebilirsin.'); break; } if (sendCmd({ model_yedek_simdi: true, model_yedek_simdi_id: cmdId() })) toast('Test isteği gönderildi. Sonuç aşağıda görünecek.'); break; }
+    case 'sset': { const o = settingsSnapshot(); if (!Object.keys(o).length) { toast('Cihaz ayarları henüz gelmedi.'); break; } saveFile('termostat-ayar-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ tur: 'termostat-ayar', surum: 1, ts: Math.floor(Date.now() / 1000), ayar: o }, null, 1) + '\n', 'application/json'); break; }
+    case 'sfile': { const f = $('#s-file'); if (f) f.click(); break; }
+    case 'scancel': ui.spend = null; render(); break;
+    case 'sgo': { const s = ui.spend && ui.spend.set; if (!s) break; const pick = ks => { const o = {}; ks.forEach(k => { if (k in s) o[k] = s[k]; }); return o; };
+      const g = [pick(['konfor', 'ekonomi', 'gece', 'disari', 'manuel_hedef', 'histerezis', 'pencere_koruma']), pick(['master_sensor_kodu', 'slave_sensor_kodu', 'master_sicaklik_offset', 'master_nem_offset', 'slave_sicaklik_offset', 'slave_nem_offset']), pick(['hafta_ici_program']), pick(['hafta_sonu_program']), pick(['konfor_saat', 'ekonomi_saat', 'gece_saat'])].filter(o => Object.keys(o).length);
+      let ok = true; for (const o of g) { if (!sendCmd(o)) { ok = false; break; } }
+      if (ok) toast('Ayarlar cihaza gönderildi.'); ui.spend = null; render(); break; }
     case 'keysreset': cfg.keys = Object.assign({}, DEFAULT_KEYS); saveCfg(); render(); toast('Varsayılana dönüldü.'); break;
   }
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t && t.id === 's-file' && t.files && t.files[0]) { t.files[0].text().then(tx => { try { ui.spend = parseSettings(tx); } catch (err) { toast(err.message); return; } render(); }).catch(() => toast('Dosya okunamadı.')); t.value = ''; return; }
   if (t && t.id === 'm-file' && t.files && t.files[0]) { t.files[0].text().then(tx => mdlPropose(tx)).catch(() => toast('Dosya okunamadı.')); t.value = ''; return; }
   if (t && t.id === 'csv-file' && t.files && t.files[0]) {
     t.files[0].text().then(tx => { try { const n = csvImport(tx); toast(n ? `${n} kayıt içe aktarıldı.` : 'Dosyada geçerli kayıt bulunamadı.'); } catch (err) { toast('CSV okunamadı: ' + err.message); } render(); });
@@ -1396,7 +1471,7 @@ document.addEventListener('change', e => {
   if (!t || !t.dataset || !t.dataset.time || !t.value) return;
   const [h, m] = t.value.split(':'); setVal(t.dataset.time, `${Number(h)}:${m}`, 0);
 });
-window.addEventListener('hashchange', () => { ui.sheet = null; ui.mpend = null; ui.menu = false; ui.balloon = null; ui.brokerMenu = null; render(); if (view().name === 'grafik' && (!S.sync.last || Date.now() - S.sync.last > 120000)) syncNow(false); });
+window.addEventListener('hashchange', () => { ui.sheet = null; ui.mpend = null; ui.spend = null; ui.menu = false; ui.balloon = null; ui.brokerMenu = null; render(); if (view().name === 'grafik' && (!S.sync.last || Date.now() - S.sync.last > 120000)) syncNow(false); });
 document.addEventListener('visibilitychange', () => {
   const b = activeBroker();
   if (!document.hidden && !S.demo && S.conn !== 'bagli' && S.conn !== 'baglaniyor' && b.autoConnect && !S.authError && Date.now() - lastAttempt > 5000 && canConnect(b)) { backoff = 0; connect(); }
