@@ -533,7 +533,7 @@ function dialSVG(v, A) {
   const cur = nv(v.oda_sicaklik) || deadRoom ? -1 : idx(v.oda_sicaklik);
   const mode = Number(v.mod), hasTgt = !nv(v.hedef) && mode !== 0 && !deadAll;
   const tgt = hasTgt ? idx(v.hedef) : -1;
-  const room = '', tg = '';
+  const room = ' data-act="go:kontrol" role="button" tabindex="0" aria-label="Kontrol sayfasını aç" style="cursor:pointer"', tg = room;
   let s = `<svg width="350" height="300" viewBox="0 0 350 300" role="img" aria-label="İç sıcaklık ${deadRoom ? 'bilinmiyor' : f1(v.oda_sicaklik) + ' derece'}, nem ${nv(v.oda_nem) || deadRoom ? 'bilinmiyor' : 'yüzde ' + Math.round(v.oda_nem)}, hedef ${hasTgt ? f1(v.hedef) + ' derece' : 'yok'}">`;
   for (let i = 0; i < 55; i++) {
     const a = (135 + 5 * i) * Math.PI / 180, big = i === tgt;
@@ -542,7 +542,7 @@ function dialSVG(v, A) {
   }
   s += `<g transform="translate(155 62) scale(1.67)"><path d="${FLAME}" fill="${flame ? '#FF8A3D' : 'none'}" fill-opacity="${flame ? .28 : 1}" stroke="${flame ? '#FF8A3D' : '#6B7785'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   const tx = nv(v.oda_sicaklik) || deadRoom ? '—' : Number(v.oda_sicaklik).toFixed(1);
-  s += `<g${room}><text x="175" y="200" text-anchor="middle" font-size="76" font-weight="600" fill="#F2F5F8">${tx}<tspan font-size="30" font-weight="500" fill="#A3AFBD" dy="-30">°C</tspan></text>`;
+  s += `<g data-act="go:kontrol" style="cursor:pointer"><rect x="60" y="120" width="230" height="125" fill="transparent"/></g><g${room}><text x="175" y="200" text-anchor="middle" font-size="76" font-weight="600" fill="#F2F5F8">${tx}<tspan font-size="30" font-weight="500" fill="#A3AFBD" dy="-30">°C</tspan></text>`;
   const hx = hasTgt ? [88, 114] : [140, 166];
   s += `<svg x="${hx[0]}" y="214" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4DA3FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON.drop}</svg><text x="${hx[1]}" y="232" font-size="22" font-weight="500" fill="#F2F5F8">${nv(v.oda_nem) || deadRoom ? '—' : '%' + Math.round(v.oda_nem)}</text></g>`;
   if (hasTgt) s += `<g${tg}><svg x="186" y="214" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg><text x="212" y="232" font-size="22" font-weight="500" fill="#FF8A3D">${Number(v.hedef).toFixed(1)}°</text></g>`;
@@ -795,7 +795,7 @@ function rowsPut(day, rows) {
 }
 function rowSet(day, idx, patch) { const rows = progRows(day).map(r => Object.assign({}, r)); if (!rows[idx]) return; Object.assign(rows[idx], patch); rowsPut(day, rows); }
 function rowAdd(day) {
-  const rows = progRows(day); if (rows.length >= 4) { toast('En fazla 4 satır eklenebilir.'); return; }
+  const rows = progRows(day); if (rows.length >= 6) { toast('En fazla 6 satır eklenebilir.'); return; }
   let t = rows.length ? Math.min(rows[rows.length - 1].min + 60, 1410) : 7 * 60; while (rows.some(r => r.min === t)) t = (t + 30) % 1440;
   rowsPut(day, rows.concat([{ min: t, p: 1 }]));
 }
@@ -826,8 +826,8 @@ function progHTML2() {
   const allEmpty = !progRows('hi').length && !progRows('hs').length;
   const noData = ['konfor', 'ekonomi', 'gece'].every(k => nv(val(k)));
   const tabs = `<div style="display:flex;gap:4px;background:var(--surface);border-radius:12px;padding:2px;flex:none">${[['hi', 'Hafta içi'], ['hs', 'Hafta sonu']].map(([k, l]) => `<button class="chip ${day === k ? 'on' : ''}" style="flex:1;border-radius:10px;border-width:2px;border-color:${day === k ? 'var(--orange)' : 'transparent'};height:44px" aria-pressed="${day === k}" data-act="progtab:${k}">${l}</button>`).join('')}</div>`;
-  const list = rows.map((r, i) => { const pr = PROFILES[r.p]; return `<div class="card" style="padding:4px 6px 4px 14px;flex-direction:row;align-items:center;gap:8px"><button class="opt" style="flex:1;width:auto;border:none;justify-content:flex-start;gap:10px;height:52px" data-act="rowprof:${day}:${i}" aria-label="${i + 1}. satır profili: ${pr.n}"><span style="width:12px;height:12px;border-radius:6px;background:${PCOL[r.p]};display:inline-block;flex:none"></span>${pr.n}</button><button class="timebtn" data-act="rowtime:${day}:${i}" aria-label="${i + 1}. satır başlangıç saati">${ic('clock', 18, '#A3AFBD')}${hhmm(r.min)}</button><button class="iconbtn" data-act="rowdel:${day}:${i}" aria-label="${i + 1}. satırı sil">${ic('trash', 22, '#A3AFBD')}</button></div>`; }).join('');
-  const add = rows.length < 4 ? `<button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="rowadd:${day}">${ic('plus', 20)}Satır ekle</button>` : '<span class="hint" style="text-align:center">En fazla 4 satır. Bir satırı silerek yenisini ekleyebilirsin.</span>';
+  const list = rows.map((r, i) => { const pr = PROFILES[r.p]; return `<div class="card" style="padding:4px 6px 4px 14px;flex-direction:row;align-items:center;gap:8px"><button class="opt" style="flex:1;width:auto;border:none;justify-content:flex-start;gap:10px;height:52px" data-act="rowprof:${day}:${i}" aria-label="${i + 1}. satır profili: ${pr.n}">${r.p === 3 ? ic('moon', 24, '#F2F5F8', '#F2F5F8', 1) : ic(pr.i, 24, pr.c)}<span style="font-size:17px;font-weight:500">${pr.n}</span></button><button class="timebtn" data-act="rowtime:${day}:${i}" aria-label="${i + 1}. satır başlangıç saati">${ic('clock', 18, '#A3AFBD')}${hhmm(r.min)}</button><button class="iconbtn" data-act="rowdel:${day}:${i}" aria-label="${i + 1}. satırı sil">${ic('trash', 22, '#A3AFBD')}</button></div>`; }).join('');
+  const add = rows.length < 6 ? `<button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="rowadd:${day}">${ic('plus', 20)}Satır ekle</button>` : '<span class="hint" style="text-align:center">En fazla 6 satır. Bir satırı silerek yenisini ekleyebilirsin.</span>';
   const pending = PP[PROG[day]] && Date.now() - PP[PROG[day]].t < 12000;
   return `<div class="page">${hdr('Kontrol ayarları')}${tabs}${timeline2(rows, day === todayType)}
 ${Number(S.v.mod) !== 2 ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Profiller sadece Program modunda devrede</span></div>` : ''}
@@ -1001,7 +1001,7 @@ function parseSettings(text) {
     const key = PROG[d]; if (o[key] === undefined) return;
     if (!Array.isArray(o[key])) throw new Error('Program biçimi geçersiz.');
     const act = o[key].filter(r => r && r.aktif !== false && r.aktif !== 0);
-    if (act.length > 4) throw new Error('Programda 4 satırdan fazla var.');
+    if (act.length > 6) throw new Error('Programda 6 satırdan fazla var.');
     const rows = normRows(act); if (rows.length !== act.length) throw new Error('Programda geçersiz ya da aynı saatte iki satır var.');
     out[key] = rows.map(r => ({ aktif: true, saat: hhmm(r.min), profil: PKEYS[r.p] }));
   });
