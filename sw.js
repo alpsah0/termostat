@@ -1,5 +1,5 @@
 // Her index.html güncellemesinde VERSION'ı artır (ör. 1.0.1).
-const VERSION = '1.2.4';
+const VERSION = '1.4.0';
 const CACHE = 'termostat-' + VERSION;
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 

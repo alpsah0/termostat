@@ -90,7 +90,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .val{font-weight:600;text-align:center}
 .pillsel{height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--line2);background:transparent;display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
 .calrow{display:flex;align-items:center;justify-content:space-between;height:48px;border:none;background:transparent;padding:0;width:100%;text-align:left}
-.timebtn{position:relative;height:44px;padding:0 16px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;gap:8px;font-size:18px;font-weight:600}
+.timebtn{position:relative;height:44px;padding:0 16px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;gap:8px;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .timebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:none}
 .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:24px 24px 0 0;padding:12px 20px calc(28px + env(safe-area-inset-bottom));z-index:21}
 .sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto 14px}
@@ -237,7 +237,7 @@ const MODES = [{ n: 'Kapalı', i: 'power', d: 'Isıtma durur' }, { n: 'Açık', 
 const fwProfile = x => { const n = Number(x); return (x === null || x === undefined || x === '' || !Number.isInteger(n) || n < 0 || n > 2) ? 0 : n + 1; };
 const PROFILES = [null, { n: 'Konfor', i: 'sun', c: '#FFB020' }, { n: 'Ekonomi', i: 'leaf', c: '#3DDC97' }, { n: 'Gece', i: 'moon', c: '#F2F5F8' }];
 const SENSORS = ['Sensör yok', 'DHT11', 'DHT22', 'AHT10', 'AHT20', 'SHT30'];
-const DEFAULT_KEYS = { slave_sarj: 'slave_sarj', hafta_ici_program: 'hafta_ici_program', hafta_sonu_program: 'hafta_sonu_program', model_yedek_eposta_ayarli: 'model_yedek_eposta_ayarli',
+const DEFAULT_KEYS = { dis_son_okuma_yas: 'dis_son_okuma_yas', dis_basari: 'dis_basari', dis_tur_basari: 'dis_tur_basari', dis_hata: 'dis_hata', slave_son_paket_yas: 'slave_son_paket_yas', slave_paket_kayip: 'slave_paket_kayip', alarm_neden: 'neden', slave_sarj: 'slave_sarj', hafta_ici_program: 'hafta_ici_program', hafta_sonu_program: 'hafta_sonu_program', model_yedek_eposta_ayarli: 'model_yedek_eposta_ayarli',
   oda_sicaklik: 'oda_sicaklik', oda_nem: 'oda_nem', dis_sicaklik: 'dis_sicaklik', dis_nem: 'dis_nem',
   kombi: 'kombi', mod: 'mod', profil: 'profil', hedef: 'hedef', manuel_hedef: 'manuel_hedef', slave_bagli: 'slave_bagli', slave_batarya: 'slave_batarya', pencere_acik: 'pencere_acik',
   alarm_aktif: 'alarm_aktif', alarm: 'alarm', alarm_adi: 'alarm_adi',
@@ -383,9 +383,9 @@ function onMessage(topic, text) {
 /* Öğrenme modülü: salt okunur, S.v'ye karışmaz (dis_sicaklik veri feed'indekini ezmesin) */
 function modelFrom(o) {
   const K = cfg.keys, g = k => o[K['model_' + k] || k], n = x => (x === null || x === undefined || x === '' || !isFinite(Number(x))) ? null : Number(x);
-  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')), ogrenilmis_yukselme: n(o.ogrenilmis_yukselme), ogrenilmis_soguma: n(o.ogrenilmis_soguma), durum: o.model_durum == null ? null : String(o.model_durum), komut: o.model_komut_durum != null ? String(o.model_komut_durum) : (/^(YUKLENDI|KABUL_EKSIK_ALAN|RED_|KOMUT_)/.test(String(o.model_durum)) ? String(o.model_durum) : null), yedek: o.model_yedek_durum == null ? null : String(o.model_yedek_durum), yson: n(o.model_yedek_son_ts), ysonraki: n(o.model_yedek_sonraki_ts) };
+  return { hazir: n(g('hazir')), ornek: n(g('ornek')), isi_kapasitesi: n(g('isi_kapasitesi')), isi_kaybi: n(g('isi_kaybi')), dis_sicaklik: n(g('dis_sicaklik')), fallback: n(g('fallback')), ogrenilmis_yukselme: n(o.ogrenilmis_yukselme), ogrenilmis_soguma: n(o.ogrenilmis_soguma), durum: o.model_durum == null ? null : String(o.model_durum), komut: o.model_komut_durum != null ? String(o.model_komut_durum) : (/^(YUKLENDI|KABUL_EKSIK_ALAN|RED_|KOMUT_)/.test(String(o.model_durum)) ? String(o.model_durum) : null), yedek: o.model_yedek_durum == null ? null : String(o.model_yedek_durum), yson: n(o.model_yedek_son_ts), ysonraki: n(o.model_yedek_sonraki_ts), yeni: ['t_denge', 'ogrenme_durumu', 'su_ayari'].some(k => k in o), t_denge: n(o.t_denge), tau_isitma: n(o.tau_isitma), gecikme_dk: n(o.gecikme_dk), k_soguma: n(o.k_soguma), su_ayari: n(o.su_ayari), ornek_isitma: n(o.ornek_isitma), ornek_soguma: n(o.ornek_soguma), ogrenme: o.ogrenme_durumu == null ? null : String(o.ogrenme_durumu), tahmin: n(o.hedefe_tahmin_dk), ulasilamaz: n(o.hedef_ulasilamaz) };
 }
-const DEMO_MODEL = { hazir: 1, ornek: 12, isi_kapasitesi: 0.18, isi_kaybi: 0.04, dis_sicaklik: 17.0, fallback: 0, t: Date.now() - 7 * 60000 };
+const DEMO_MODEL = { hazir: 1, ornek: 12, isi_kapasitesi: 0.18, isi_kaybi: 0.04, dis_sicaklik: 17.0, fallback: 0, yeni: true, t_denge: 23.5, tau_isitma: 105, gecikme_dk: 12, k_soguma: 0.000375, su_ayari: 50, ornek_isitma: 24, ornek_soguma: 40, ogrenme: 'HAZIR', tahmin: 38, ulasilamaz: 0, t: Date.now() - 7 * 60000 };
 const modelView = () => S.demo ? Object.assign({}, DEMO_MODEL, demoCur === 'slave' ? { fallback: 1 } : {}) : S.model;
 function handleMessage(topic, text) {
   const b = activeBroker();
@@ -395,7 +395,7 @@ function handleMessage(topic, text) {
   if (!kind) return;
   let o; try { o = JSON.parse(text); if (typeof o === 'string') o = JSON.parse(o); } catch (e) { log('err', topic, 'JSON okunamadı'); return; }
   if (kind === 'model') {
-    if (o && typeof o === 'object') { const m = modelFrom(o); m.t = S.awaitGet ? (S.pendingModelT || (S.model && S.model.t) || null) : Date.now(); S.model = m; try { noteGood(o, m.t); } catch (e) { } saveState(); redraw(); modelFill(); }
+    if (o && typeof o === 'object') { const m = modelFrom(o); m.t = S.awaitGet ? (S.pendingModelT || (S.model && S.model.t) || null) : Date.now(); S.model = m; if (m.su_ayari !== null) { S.v.su_ayari = m.su_ayari; afterMerge(); } try { noteGood(o, m.t); } catch (e) { } saveState(); redraw(); modelFill(); }
     return;
   }
   if (applyObj(o)) {
@@ -432,7 +432,7 @@ function sendCmd(obj) {
 
 /* ---------- Demo ---------- */
 const DEMO = {
-  normal: { label: 'Normal', v: { oda_sicaklik: 22.2, oda_nem: 58.6, dis_sicaklik: 14.3, dis_nem: 62.1, kombi: 1, mod: 1, profil: 0, hedef: 24.0, manuel_hedef: 24.0, slave_bagli: 1, slave_batarya: 74, pencere_acik: 0, alarm_aktif: 0, alarm: 0 } },
+  normal: { label: 'Normal', v: { oda_sicaklik: 22.2, oda_nem: 58.6, dis_sicaklik: 14.3, dis_nem: 62.1, kombi: 1, mod: 1, profil: 0, hedef: 24.0, manuel_hedef: 24.0, slave_bagli: 1, slave_batarya: 74, pencere_acik: 0, alarm_aktif: 0, alarm: 0, su_ayari: 50 } },
   program: { label: 'Program', v: { mod: 2, profil: 0, hedef: 22.5, kombi: 1, alarm_aktif: 0, alarm: 0, pencere_acik: 0 } },
   disarida: { label: 'Dışarıda', v: { mod: 3, profil: 0, hedef: 16.0, kombi: 0, alarm_aktif: 0, alarm: 0, pencere_acik: 0 } },
   kapali: { label: 'Kapalı', v: { mod: 0, profil: 0, hedef: null, kombi: 0, alarm_aktif: 0, alarm: 0, pencere_acik: 0 } },
@@ -503,7 +503,7 @@ function alarmInfo() {
     1: { color: 'red', icon: 'wifioff', title: 'Slave bağlantısı koptu', text: 'Oda ünitesi yanıt vermiyor. Oda sıcaklığı ve nem güncel değil. ' + lastVals('room'), blink: 'room', reset: 1 },
     2: { color: 'red', icon: 'thermooff', title: 'Oda sensörü hatalı', text: 'Oda sensörü bulunamadı veya veri hatalı. ' + lastVals('room'), blink: 'room', reset: 1 },
     3: { color: 'red', icon: 'flameoff', title: 'Isıtma yok', text: 'Kombi yaklaşık 3 dakika açık kaldı ama sıcaklık yükselmedi.', blink: null, reset: 1 },
-    4: { color: 'yellow', icon: 'thermooff', title: 'Dış sensör hatalı', text: 'Dış sensör bulunamadı veya veri hatalı. Kombinin çalışmasını etkilemez. ' + lastVals('outdoor'), blink: 'outdoor', reset: 1 }
+    4: { color: 'yellow', icon: 'thermooff', title: 'Dış sensör hatalı', text: (v.alarm_neden === 'TUR_AZ' ? 'Son 10 dakikada yeterli dış sensör okuması alınamadı.' : 'Dış sensör bulunamadı veya veri hatalı.') + ' Kombinin çalışmasını etkilemez. ' + lastVals('outdoor'), blink: 'outdoor', reset: 1 }
   }[code];
   if (A) return Object.assign({ id: 'alarm' + code }, A);
   if (Number(v.pencere_acik) === 1) return { id: 'window', color: 'yellow', icon: 'window', title: 'Pencere açık', text: 'Pencere açık algılandı. Bu bir arıza değil, bilgi amaçlı.', blink: null };
@@ -582,11 +582,12 @@ function homeHTML() {
   const prof = pr ? `<button class="iconbtn" data-act="balloon:profil" aria-label="${pr.n} profili">${pr.n === 'Gece' ? ic('moon', 28, '#F2F5F8', '#F2F5F8', 1) : ic(pr.i, 28, pr.c)}</button>` : '<span class="slot"></span>';
   const pill = A ? `<button class="pill ${A.color}" data-act="balloon:alarm" aria-label="${esc(A.title)}">${ic(A.icon, 22, 'currentColor')}</button>` : '';
   const deadOut = !!(A && (A.blink === 'outdoor' || A.blink === 'all')), ob = '';
+  const outAllDead = !!(A && A.blink === 'all'), oldOut = !nv(v.dis_son_okuma_yas) && Number(v.dis_son_okuma_yas) > 120, outCol = (oldOut || (A && A.blink === 'outdoor')) ? ' style="color:#FFB020" title="Dış değer güncel değil"' : '';
   return `<div class="page">
 <div class="strip"><button class="iconbtn menu" data-act="menu" aria-label="Menü">${ic('menu', 26)}</button>${pill}
 <div class="strip-r"><button class="iconbtn" data-act="balloon:mode" aria-label="${md.n} modu">${ic(md.i, 28)}</button>${prof}<span class="ind">${link}</span><span class="ind">${powerIcon(v, stale)}</span></div></div>
 <div class="dial">${dialSVG(v, A)}</div>
-<div class="outdoor${ob}"><div class="g">${ic('suncloud', 38, '#A3AFBD')}</div><div class="g">${ic('thermo', 26, '#FFB020')}<span>${nv(v.dis_sicaklik) || deadOut ? '—' : Number(v.dis_sicaklik).toFixed(1) + '°'}</span></div><div class="g">${ic('drop', 26, '#4DA3FF')}<span>${nv(v.dis_nem) || deadOut ? '—' : '%' + Math.round(v.dis_nem)}</span></div></div>
+<div class="outdoor${ob}"><div class="g">${ic('suncloud', 38, '#A3AFBD')}</div><div class="g">${ic('thermo', 26, '#FFB020')}<span${outCol}>${nv(v.dis_sicaklik) || outAllDead ? '—' : Number(v.dis_sicaklik).toFixed(1) + '°'}</span></div><div class="g">${ic('drop', 26, '#4DA3FF')}<span${outCol}>${nv(v.dis_nem) || outAllDead ? '—' : '%' + Math.round(v.dis_nem)}</span></div></div>
 ${ui.balloon ? '<div class="scrim" style="background:transparent;z-index:9" data-act="close"></div>' : ''}${balloonHTML(A)}${ui.menu ? drawerHTML() : ''}</div>`;
 }
 
@@ -692,6 +693,15 @@ const sgn = (x, dec, unit) => nv(x) ? '—' : (Number(x) > 0 ? '+' : (Number(x) 
 function stepBtn(label, name, d, lo, hi, dec, kind, size, disabled) {
   return `<button class="stp ${size || ''}" aria-label="${label}" data-act="step:${name}:${d}:${lo}:${hi}:${dec}" ${disabled ? 'disabled' : ''}>${ic(kind, size ? 22 : 30)}</button>`;
 }
+function tahminNote() {
+  const m = modelView(); if (!m || !m.yeni) return '';
+  if (!S.demo && !(m.t && Date.now() - m.t < 30 * 60000)) return '';
+  if (nv(val('mod')) || Number(val('mod')) === 0 || nv(val('hedef'))) return '';
+  const note = (icon, col, t) => `<div class="note" role="status">${ic(icon, 20, col)}<span>${t}</span></div>`;
+  if (m.ulasilamaz === 1) return note('info', '#FFB020', 'Oda bu hedefe yavaş ulaşır ya da ulaşamayabilir.' + (m.t_denge !== null && m.t_denge !== undefined ? ' Bu su ayarında oda yaklaşık ' + Number(m.t_denge).toFixed(1) + '° civarında dengeleniyor.' : ''));
+  if (m.tahmin !== null && m.tahmin !== undefined && m.tahmin > 0) { const d = Math.round(m.tahmin); return note('clock', '#A3AFBD', 'Hedefe tahmini ' + (d >= 60 ? Math.floor(d / 60) + ' sa ' + (d % 60) + ' dk' : d + ' dk')); }
+  return '';
+}
 function kontrolHTML() {
   const A = alarmInfo(), dead = !!(A && A.blink === 'all');
   const m = nv(val('mod')) ? -1 : Number(val('mod')), passive = m !== 1;
@@ -708,7 +718,7 @@ ${dead ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Mast
 ${passive ? `<div class="note" role="status">${ic('info', 20, '#A3AFBD')}<span>Manuel hedef sadece Açık modunda geçerli</span></div>` : ''}
 <div style="${passive ? 'opacity:.35;pointer-events:none;' : ''}display:flex;flex-direction:column;gap:14px">
 <div class="row" style="min-height:0">${stepBtn('Hedefi 0.1 derece düşür', mt, -0.1, 5, 30, 1, 'minus', '', passive || unknown)}<span class="val" style="font-size:60px;line-height:64px">${unknown ? '—' : h.toFixed(1)}<span style="font-size:28px;font-weight:500;color:var(--muted)">°C</span></span>${stepBtn('Hedefi 0.1 derece yükselt', mt, 0.1, 5, 30, 1, 'plus', '', passive || unknown)}</div>
-${track}<div class="row" style="min-height:0;margin-top:-8px;font-size:12px;color:var(--muted)"><span>5°</span><span>30°</span></div></div></div></div>`;
+${track}<div class="row" style="min-height:0;margin-top:-8px;font-size:12px;color:var(--muted)"><span>5°</span><span>30°</span></div></div></div>${tahminNote()}</div>`;
 }
 ICON.hedefi = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>';
 
@@ -1037,6 +1047,21 @@ function modelWarns(m) {
   return w;
 }
 
+/* ---------- Bağlantı kalitesi ve öğrenilmiş tepkiler ---------- */
+const learnTxt = x => (x === null || x === undefined) ? '—' : !(x > 0) ? 'öğrenilmedi' : Math.round(x) + ' sn/0,1 °C';
+const learnCol = x => (x === null || x === undefined || x > 0) ? '' : 'var(--muted)';
+function ageTxt(x) { x = Number(x); return x < 60 ? Math.round(x) + ' sn' : x < 3600 ? Math.round(x / 60) + ' dk' : (x / 3600).toFixed(1) + ' sa'; }
+function qualityCard(v, deadAll) {
+  const G = '#3DDC97', A = '#FFB020', R = '#FF6B6B', M = 'var(--muted)';
+  const keys = ['dis_son_okuma_yas', 'dis_tur_basari', 'dis_basari', 'slave_son_paket_yas', 'slave_paket_kayip'];
+  if (deadAll || !keys.some(k => !nv(v[k]))) return '';
+  const has = k => !nv(v[k]);
+  const row = (l, t, c) => `<div class="row" style="min-height:44px"><span style="font-size:16px">${l}</span><span style="font-size:16px;font-weight:600;text-align:right;color:${c || 'var(--text)'}">${t}</span></div>`;
+  const lvl = (k, g, a) => !has(k) ? M : Number(v[k]) <= g ? G : Number(v[k]) <= a ? A : R;
+  const lvlUp = (k, g, a) => !has(k) ? M : Number(v[k]) >= g ? G : Number(v[k]) >= a ? A : R;
+  return `<div class="sub">Bağlantı kalitesi</div><div class="card" style="padding:8px 16px">${row('Dış sensör son okuma', has('dis_son_okuma_yas') ? ageTxt(v.dis_son_okuma_yas) : '—', lvl('dis_son_okuma_yas', 120, 600))}${row('Dış sensör tur başarısı', has('dis_tur_basari') ? '%' + Math.round(v.dis_tur_basari) : '—', lvlUp('dis_tur_basari', 80, 50))}${row('Dış sensör ham başarı', has('dis_basari') ? '%' + Math.round(v.dis_basari) + (has('dis_hata') ? ' · ' + Math.round(v.dis_hata) + ' hata' : '') : '—')}${row('Slave son paket', has('slave_son_paket_yas') ? ageTxt(v.slave_son_paket_yas) : '—', lvl('slave_son_paket_yas', 15, 45))}${row('Slave kayıp paket', has('slave_paket_kayip') ? Math.round(v.slave_paket_kayip) + ' (10 dk)' : '—', lvl('slave_paket_kayip', 3, 12))}</div><span class="hint">Son 10 dakika. Ham başarının %60-70 olması normal olabilir, tekrar denemeler turu kurtarır. Asıl ölçüt tur başarısıdır.</span>`;
+}
+
 /* ---------- Sistem ve Kalibrasyon ---------- */
 function sistemHTML() {
   const v = S.v, A = alarmInfo(), act = A && A.reset, deadAll = !!(A && A.blink === 'all');
@@ -1050,10 +1075,15 @@ function sistemHTML() {
   return `<div class="page">${hdr('Sistem')}<div class="sub">Durum</div><div class="card" style="padding:8px 16px">
 ${row(link[2], link[1], 'Slave bağlantısı', link[0], link[1])}${(() => { const w = powerRow(v, deadAll); return row(w[0], w[1], 'Slave güç', w[2], w[3]); })()}
 <div class="row" style="min-height:48px"><div style="display:flex;align-items:center;gap:12px">${ic(A ? A.icon : 'bell', 24, A ? (A.color === 'red' ? '#FF6B6B' : A.color === 'yellow' ? '#FFB020' : '#A3AFBD') : '#3DDC97')}<span style="font-size:16px">${A ? esc(A.title) : 'Alarm yok'}</span></div><button class="btn ghost" style="height:36px;padding:0 16px;border-radius:10px;border-width:1.5px;${act ? '' : 'opacity:.4'}" data-act="reset" ${act ? '' : 'disabled'} aria-label="Alarmı sıfırla">Sıfırla</button></div></div>
-<div class="sub">Sensörler</div><div class="card" style="padding:8px 16px">${sens('master', 'Dış sensör · master', 'suncloud', 'master_sensor_kodu', 'master_sicaklik_offset', 'master_nem_offset')}<div class="divider"></div>${sens('slave', 'Oda sensörü · slave', 'home', 'slave_sensor_kodu', 'slave_sicaklik_offset', 'slave_nem_offset')}</div>
+<div class="sub">Sensörler</div><div class="card" style="padding:8px 16px">${sens('master', 'Dış sensör · master', 'suncloud', 'master_sensor_kodu', 'master_sicaklik_offset', 'master_nem_offset')}<div class="divider"></div>${sens('slave', 'Oda sensörü · slave', 'home', 'slave_sensor_kodu', 'slave_sicaklik_offset', 'slave_nem_offset')}</div>${qualityCard(v, deadAll)}
 <div class="card" style="flex-direction:row;align-items:center;justify-content:space-between;height:64px;padding:0 16px"><div style="display:flex;align-items:center;gap:12px">${ic('window', 24)}<span style="font-size:16px">Pencere koruması</span></div><button class="switch" role="switch" aria-checked="${pwOn}" aria-label="Pencere koruması" data-act="pwtoggle"></button></div>
-${nv(pw) ? '<span class="hint">Ayar cihazdan henüz gelmedi.</span>' : ''}${modelCard()}${sheet}</div>`;
+${nv(pw) ? '<span class="hint">Ayar cihazdan henüz gelmedi.</span>' : ''}${suCard()}${modelCard()}${sheet}</div>`;
 }
+function suCard() {
+  const x = val('su_ayari'), unknown = nv(x);
+  return `<div class="sub">Kombi su ayarı</div><div class="card" style="padding:12px 14px;gap:4px"><div class="row" style="min-height:0">${stepBtn('Su ayarını düşür', 'su_ayari', -1, 30, 80, 0, 'minus', '', unknown)}<span class="val" style="font-size:30px">${unknown ? '—' : Math.round(Number(x)) + '°C'}</span>${stepBtn('Su ayarını yükselt', 'su_ayari', 1, 30, 80, 0, 'plus', '', unknown)}</div></div><span class="hint">${unknown ? 'Ayar cihazdan henüz gelmedi.' : 'Kombide ayarlı su sıcaklığını gir. Değişince öğrenme modeli bu ayar için ayrı çalışır.'}</span>`;
+}
+const OGR = { YOK: ['Başlamadı'], BEKLIYOR: ['Veri bekleniyor', 'var(--amber)'], HAZIR: ['Hazır', 'var(--green)'], REJIM_DEGISTI: ['Su ayarı değişti, yeniden öğreniyor', 'var(--amber)'], KAYIT_ESKI: ['Eski kayıt atıldı, sıfırdan', 'var(--amber)'], KAYIT_BOZUK: ['Bozuk kayıt atıldı, sıfırdan', 'var(--amber)'], KAYIT_SURUM: ['Kayıt sürümü uyuşmadı, sıfırdan', 'var(--amber)'] };
 function modelCard() {
   const m = modelView() || {}, has = k => m[k] !== null && m[k] !== undefined;
   const coef = k => (has(k) && m[k] > 0) ? Number(m[k].toFixed(3)).toString() : '—';
@@ -1063,8 +1093,11 @@ function modelCard() {
   let when = 'Veri henüz gelmedi';
   if (m.t) { const dt = new Date(m.t), same = dt.toDateString() === new Date().toDateString(); when = 'Son güncelleme: ' + (same ? dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })); }
   else if (has('hazir')) when = 'Son güncelleme zamanı bilinmiyor';
+  const num = (k, f) => has(k) ? f(Number(m[k])) : '—';
+  const og = m.ogrenme ? (OGR[m.ogrenme] || [m.ogrenme]) : ['—'];
+  const dengeRows = !m.yeni ? '' : row('Denge modeli', og[0], og[1]) + row('Denge sıcaklığı', num('t_denge', x => x.toFixed(1) + '°')) + row('Isınma zaman sabiti', num('tau_isitma', x => Math.round(x) + ' dk')) + row('Isıtma gecikmesi', num('gecikme_dk', x => Math.round(x) + ' dk')) + row('Soğuma katsayısı', num('k_soguma', x => Number(x.toPrecision(3)).toString() + ' 1/dk')) + row('Öğrenme örnekleri', (has('ornek_isitma') ? m.ornek_isitma : '—') + ' ısıtma · ' + (has('ornek_soguma') ? m.ornek_soguma : '—') + ' soğuma') + row('Model su ayarı', num('su_ayari', x => Math.round(x) + '°C'));
   const warnHTML = modelWarns(m).map(t => `<div class="note" role="status">${ic('info', 20, '#FFB020')}<span>${esc(t)}</span></div>`).join('');
-  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div>${warnHTML}<span class="hint">${when}</span><button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="go:modelyukle">${ic('upload', 22)}Yedekle ve yükle</button>`;
+  return `<div class="sub">Öğrenme modülü</div><div class="card" style="padding:8px 16px">${row('Durum', dur[0], dur[1])}${row('Örnek sayısı', has('ornek') ? m.ornek : '—')}${dengeRows}${row('Isıtma hızı', coef('isi_kapasitesi') + (coef('isi_kapasitesi') === '—' ? '' : ' °C/dk'))}${row('Isı kaybı', coef('isi_kaybi') + (coef('isi_kaybi') === '—' ? '' : ' °C/dk/°C'))}${row('Isınma tepkisi', learnTxt(m.ogrenilmis_yukselme), learnCol(m.ogrenilmis_yukselme))}${row('Soğuma tepkisi', learnTxt(m.ogrenilmis_soguma), learnCol(m.ogrenilmis_soguma))}${row('Dış sıcaklık', has('dis_sicaklik') ? Number(m.dis_sicaklik).toFixed(1) + '°' : '—')}${row('Kontrol', ctl[0], ctl[1])}</div>${warnHTML}<span class="hint">${when}</span><button class="btn ghost" style="height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:8px" data-act="go:modelyukle">${ic('upload', 22)}Yedekle ve yükle</button>`;
 }
 function sheetHTML() {
   const which = ui.sheet, key = which === 'master' ? 'master_sensor_kodu' : 'slave_sensor_kodu', cur = Number(val(key));
@@ -1108,7 +1141,7 @@ function mergeInto(kind, recs) {
 /* kayıt biçimleri: veri {t,os,on,ds,dn}  durum {t,k,m,p,h,sb,bat,pa}  alarm {t,aa,a} */
 function toRec(kind, o, t) {
   const K = cfg.keys, g = n => (o[K[n]] === undefined ? null : o[K[n]]), num = x => (nv(x) ? null : Number(x));
-  if (kind === 'veri') return { t, os: num(g('oda_sicaklik')), on: num(g('oda_nem')), ds: num(g('dis_sicaklik')), dn: num(g('dis_nem')) };
+  if (kind === 'veri') return { t, os: num(g('oda_sicaklik')), on: num(g('oda_nem')), ds: num(g('dis_sicaklik')), dn: num(g('dis_nem')), dy: num(g('dis_son_okuma_yas')), dt: num(g('dis_tur_basari')), db: num(g('dis_basari')), dh: num(g('dis_hata')), sy: num(g('slave_son_paket_yas')), sk: num(g('slave_paket_kayip')) };
   if (kind === 'durum') return { t, k: num(g('kombi')), m: num(g('mod')), p: num(g('profil')), h: num(g('hedef')), sb: num(g('slave_bagli')), bat: num(g('slave_batarya')), pa: num(g('pencere_acik')) };
   return { t, aa: num(g('alarm_aktif')), a: num(g('alarm')) };
 }
@@ -1166,8 +1199,8 @@ let gTimer = null;
 function redrawGrafik() { if (view().name !== 'grafik' || gTimer) return; gTimer = setTimeout(() => { gTimer = null; if (view().name === 'grafik') render(); }, 400); }
 
 /* ---------- CSV ---------- */
-const CSV_COLS = ['zaman', 'tip', 'oda_sicaklik', 'oda_nem', 'dis_sicaklik', 'dis_nem', 'kombi', 'mod', 'profil', 'hedef', 'slave_bagli', 'slave_batarya', 'pencere_acik', 'alarm_aktif', 'alarm'];
-const CSV_MAP = { veri: { os: 'oda_sicaklik', on: 'oda_nem', ds: 'dis_sicaklik', dn: 'dis_nem' }, durum: { k: 'kombi', m: 'mod', p: 'profil', h: 'hedef', sb: 'slave_bagli', bat: 'slave_batarya', pa: 'pencere_acik' }, alarm: { aa: 'alarm_aktif', a: 'alarm' } };
+const CSV_COLS = ['zaman', 'tip', 'oda_sicaklik', 'oda_nem', 'dis_sicaklik', 'dis_nem', 'kombi', 'mod', 'profil', 'hedef', 'slave_bagli', 'slave_batarya', 'pencere_acik', 'alarm_aktif', 'alarm', 'dis_son_okuma_yas', 'dis_tur_basari', 'dis_basari', 'dis_hata', 'slave_son_paket_yas', 'slave_paket_kayip'];
+const CSV_MAP = { veri: { os: 'oda_sicaklik', on: 'oda_nem', ds: 'dis_sicaklik', dn: 'dis_nem', dy: 'dis_son_okuma_yas', dt: 'dis_tur_basari', db: 'dis_basari', dh: 'dis_hata', sy: 'slave_son_paket_yas', sk: 'slave_paket_kayip' }, durum: { k: 'kombi', m: 'mod', p: 'profil', h: 'hedef', sb: 'slave_bagli', bat: 'slave_batarya', pa: 'pencere_acik' }, alarm: { aa: 'alarm_aktif', a: 'alarm' } };
 function csvExport() {
   const rows = [CSV_COLS.join(',')];
   KINDS.forEach(k => ARCH[k].forEach(r => { const o = { zaman: iso(r.t), tip: k }; for (const [s, c] of Object.entries(CSV_MAP[k])) o[c] = r[s] === null || r[s] === undefined ? '' : r[s]; rows.push(CSV_COLS.map(c => o[c] === undefined ? '' : o[c]).join(',')); }));
